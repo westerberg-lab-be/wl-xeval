@@ -102,7 +102,8 @@ and T9: the block `staircase`. T10: the block `session_stats`.
   path over its stepped trials, its reversals and the median of its last `settle_n` values
   [@levitt1971transformed]; correct over the stepped trials; whether the full task ran), and
   `wl_xeval/session_stats.py` (trials, runs, run time and span, the rewarded trials and the fluid
-  commanded, not delivered, the PI's rule of 2026-10-18; the rate; a person's acts on a setting and
+  commanded, not delivered, the PI's rule of 2026-10-18, totalled as wl-xcon totals it, manual
+  rewards included, with the trials' and the manual split beside it; the rate; a person's acts on a setting and
   pauses, as wl-preproc counts them; trials and rewards in bins over time). For it, the rig record's
   controls and changes now name their session `run_number`, and each change its `kind` and act id
   `change`; a record without the file is an empty table, and None says a source has no such record.

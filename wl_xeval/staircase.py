@@ -287,7 +287,7 @@ def _path(staircased: list[_Stage], settle_n: int) -> Figure:
                Line2D([], [], linestyle="none", marker="o", markersize=4, markerfacecolor="none",
                       markeredgecolor=NAVY, markeredgewidth=0.8),
                Line2D([], [], color=TEAL_ON_PAPER, linewidth=1.0, linestyle=(0, (3.0, 2.0)))]
-    fig.legend(handles, ["Correct", "Not correct", f"Settled: median of the last {settle_n}"], loc="outside upper center",
+    fig.legend(handles, ["Correct", "Not correct", f"Settled: median of the last {settle_n}"], loc="outside lower center",
                ncols=3, frameon=False, handlelength=2.0)
     named = ", ".join(f"{stage.name} ({label(stage.variable).lower()}, {len(stage.values)} stepped trials)"
                       for stage in staircased)

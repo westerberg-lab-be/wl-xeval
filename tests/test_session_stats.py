@@ -13,6 +13,7 @@ import dataclasses
 import importlib
 import json
 import math
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -86,7 +87,7 @@ def _rigrecords():
 def test_it_is_registered_and_keeps_the_interface():
     assert blocks.BLOCKS["session_stats"] is SessionStats
     assert blocks.block_problems(SessionStats) == []
-    assert (SessionStats.name, SessionStats.version, SessionStats.needs) == ("session_stats", 1,
+    assert (SessionStats.name, SessionStats.version, SessionStats.needs) == ("session_stats", 2,
                                                                              frozenset({"trials"}))
     assert SessionStats.Settings().model_dump() == {"bin_s": 300.0}
     assert {key: (metric.unit, metric.flaggable, metric.count) for key, metric in SessionStats.metrics.items()} == {
@@ -96,6 +97,8 @@ def test_it_is_registered_and_keeps_the_interface():
         "span_s": ("s", True, None),
         "n_rewarded": ("trials", True, None),
         "fluid_commanded_ml": ("mL", True, None),
+        "fluid_trials_ml": ("mL", True, None),
+        "fluid_manual_ml": ("mL", True, None),
         "trials_per_min": ("trials/min", True, "total_trials"),
         "n_parameter_changes": ("acts", True, None),
         "n_pauses": ("pauses", True, None)}
@@ -108,8 +111,9 @@ def test_it_is_registered_and_keeps_the_interface():
 def test_fluid_is_the_sum_commanded_and_is_named_so():
     trials = [SimTrial("correct", fluid_ml=0.05), SimTrial("wrong_target", fluid_ml=0.0),
               SimTrial("correct", fluid_ml=0.05)]
-    result = _run(_slice(sim.synthetic_session(trials)))
-    assert result.metrics["fluid_commanded_ml"] == pytest.approx(0.1)
+    result = _run(_slice(_with_records(sim.synthetic_session(trials))))
+    assert result.metrics["fluid_commanded_ml"] == pytest.approx(0.1) == result.metrics["fluid_trials_ml"]
+    assert result.metrics["fluid_manual_ml"] == 0.0
     assert result.metrics["n_rewarded"] == 2
     assert result.metrics["total_trials"] == 3
     description = SessionStats.metrics["fluid_commanded_ml"].description
@@ -117,29 +121,69 @@ def test_fluid_is_the_sum_commanded_and_is_named_so():
 
 
 def test_the_fluid_sum_is_the_nearest_number_to_the_true_sum():
-    result = _run(_slice(sim.synthetic_session([SimTrial("correct", fluid_ml=0.1)] * 52)))
-    assert result.metrics["fluid_commanded_ml"] == 5.2  # not 5.199999999999998, as a float sum in order gives
+    view = _with_records(sim.synthetic_session([SimTrial("correct", fluid_ml=0.1)] * 52), controls=[
+        {"time_s": 1.0, "run_number": 1, "kind": "reward", "by_kind": "box", "detail": json.dumps({"ml": 0.1})}] * 30)
+    result = _run(_slice(view))
+    # Not 5.199999999999998 and 3.000000000000001, as float sums in order give.
+    assert (result.metrics["fluid_trials_ml"], result.metrics["fluid_manual_ml"]) == (5.2, 3.0)
+    # The total is the stored values' exact sum, rounded once, not the sum of the two rounded halves.
+    assert result.metrics["fluid_commanded_ml"] == math.fsum([0.1] * 82) != 5.2 + 3.0
 
 
-def test_a_manual_reward_is_noted_not_summed():
-    view = sim.synthetic_session([SimTrial("correct", fluid_ml=0.1, run=1), SimTrial("correct", run=2)])
-    rewards = [{"time_s": 1.0, "run_number": 1, "kind": "reward", "by_kind": "box", "detail": json.dumps({"ml": 0.2})},
-               {"time_s": 1.5, "run_number": 1, "kind": "reward", "by_kind": "box", "detail": json.dumps({"ml": 0.3})},
-               {"time_s": 1.6, "run_number": 1, "kind": "reward", "by_kind": "box", "detail": "{}"},
-               *[{"time_s": 1.7, "run_number": 1, "kind": "reward", "by_kind": "box", "detail": json.dumps({"ml": ml})}
-                 for ml in ("0.4", True, 1)],
-               *[{"time_s": 1.75, "run_number": 1, "kind": "reward", "by_kind": "box", "detail": detail}
-                 for detail in ("not json", "[0.5]")],
-               {"time_s": 1.8, "run_number": 1, "kind": "pause", "by_kind": "box", "detail": json.dumps({"ml": 5})},
-               {"time_s": 9.0, "run_number": 2, "kind": "reward", "by_kind": "box", "detail": json.dumps({"ml": 1})}]
+def _reward(ml, run=1, kind="reward"):
+    return {"time_s": 1.0, "run_number": run, "kind": kind, "by_kind": "box",
+            "detail": ml if isinstance(ml, str) and not ml[:1].isdigit() else json.dumps({"ml": ml})}
+
+
+def test_manual_rewards_join_the_fluid_commanded():
+    view = sim.synthetic_session([SimTrial("correct", fluid_ml=0.1, run=1), SimTrial("correct", fluid_ml=0.4, run=2)])
+    rewards = [_reward(0.2), _reward(0.3), _reward(1), _reward(5, kind="pause"), _reward(1, run=2)]
     result = _run(_with_records(view, controls=rewards).for_task("sim_task", runs=[1]))
-    assert result.metrics["fluid_commanded_ml"] == pytest.approx(0.1)
-    assert ("8 manual rewards given from the console (1.5 mL in the 3 stating an amount) are not in the fluid "
-            "commanded, which sums the trials' own") in result.notes
-    one = _run(_slice(_with_records(sim.synthetic_session([SimTrial("correct")]), controls=rewards[:1])))
-    assert ("1 manual reward given from the console (0.2 mL) is not in the fluid commanded, which sums the "
-            "trials' own") in one.notes
-    assert _run(_slice(_with_records(sim.synthetic_session([SimTrial("correct")]), controls=[]))).notes == ()
+    assert result.metrics["fluid_trials_ml"] == pytest.approx(0.1)
+    assert result.metrics["fluid_manual_ml"] == pytest.approx(1.5)  # run 2's reward and the pause's ml left out
+    assert result.metrics["fluid_commanded_ml"] == pytest.approx(1.6)
+    assert result.notes == ()
+
+
+def test_a_manual_reward_stating_no_amount_leaves_the_totals_missing():
+    view = sim.synthetic_session([SimTrial("correct", fluid_ml=0.1)])
+    for unstated, n in (("{}", 1), ("0.4", 1), (True, 1), ("not json", 1), ("[0.5]", 1)):
+        result = _run(_slice(_with_records(view, controls=[_reward(0.2), _reward(unstated)])))
+        assert result.metrics["fluid_manual_ml"] is None and result.metrics["fluid_commanded_ml"] is None, unstated
+        assert result.metrics["fluid_trials_ml"] == pytest.approx(0.1)
+        assert ("1 manual reward of 2 states no amount, so the manual fluid and the fluid commanded are not given"
+                in result.notes), unstated
+    two = _run(_slice(_with_records(view, controls=[_reward("{}"), _reward("{}"), _reward(0.2)])))
+    assert "2 manual rewards of 3 state no amount" in "\n".join(two.notes)
+
+
+def test_without_a_control_record_the_commanded_total_is_missing():
+    result = _run(_slice(sim.synthetic_session([SimTrial("correct", fluid_ml=0.1)])))
+    assert result.metrics["fluid_commanded_ml"] is None and result.metrics["fluid_manual_ml"] is None
+    assert result.metrics["fluid_trials_ml"] == pytest.approx(0.1)
+    assert "this file carries no control record, so the pauses and the manual rewards are not counted" in result.notes
+
+
+def test_the_total_agrees_with_wl_xcons_own(preproc_root, tmp_path):
+    """The rig's own figure, as `wl_xcon/resume.py` totals it (`commanded`: each trial line's
+    `fluid_ml`, then each `reward` control's `ml`), against the block's, read through
+    `preproc.read_rig_session` from a session whose console gave three manual rewards."""
+    copy = tmp_path / "session"
+    shutil.copytree(REFERENCE_MAC, copy)
+    controls = copy / "xcon" / "controls.jsonl"
+    rows = [json.loads(line) for line in controls.read_text().splitlines()]
+    rewards = [{"kind": "reward", "by": {"kind": "box", "name": "experimenter"}, "at": rows[0]["at"],
+                "at_local": rows[0].get("at_local"), "trial_index": 1, "event_code": None, "run": 0, "ml": ml}
+               for ml in (0.15, 0.2, 0.05)]
+    controls.write_text("".join(json.dumps(row) + "\n" for row in [*rewards, *rows]))
+    lines = [json.loads(line) for line in (copy / "xcon" / "trials.jsonl").read_text().splitlines()]
+    hand = [row for row in map(json.loads, controls.read_text().splitlines()) if row["kind"] == "reward"]
+    commanded = sum(float(line["fluid_ml"]) for line in lines)
+    commanded += sum(float(row["ml"]) for row in hand)
+    result = _run(_slice(_read(copy)))
+    assert result.metrics["fluid_commanded_ml"] == pytest.approx(commanded) == pytest.approx(0.45)
+    assert result.metrics["fluid_manual_ml"] == pytest.approx(0.4)
+    assert result.metrics["fluid_trials_ml"] == pytest.approx(0.05)
 
 
 def test_counts_on_every_fuzzed_session(preproc_root):
@@ -152,6 +196,8 @@ def test_counts_on_every_fuzzed_session(preproc_root):
         lines = [json.loads(line) for line in (session / "xcon" / "trials.jsonl").read_text().splitlines()]
         assert result.metrics["total_trials"] == len(lines), folder.name
         assert result.metrics["fluid_commanded_ml"] == pytest.approx(sum(line["fluid_ml"] for line in lines))
+        assert result.metrics["fluid_trials_ml"] == result.metrics["fluid_commanded_ml"]
+        assert result.metrics["fluid_manual_ml"] == 0.0
         assert result.metrics["n_rewarded"] == sum(line["fluid_ml"] > 0 for line in lines), folder.name
         changes = (session / "xcon" / "parameter_changes.jsonl").read_text().splitlines()
         fields, _ = rigrecords.change_fields(changes)
@@ -211,7 +257,8 @@ def test_a_run_marked_bad_is_left_out_of_every_count():
                          controls=[{"time_s": 101.0, "run_number": 2, "kind": "pause", "by_kind": "box"}])
     result = _run(_slice(view))
     assert result.metrics == {"total_trials": 2, "n_runs": 1, "run_time_s": 60.0, "span_s": 60.0,
-                              "n_rewarded": 2, "fluid_commanded_ml": pytest.approx(0.2), "trials_per_min": 2.0,
+                              "n_rewarded": 2, "fluid_commanded_ml": pytest.approx(0.2),
+                              "fluid_trials_ml": pytest.approx(0.2), "fluid_manual_ml": 0.0, "trials_per_min": 2.0,
                               "n_parameter_changes": 0, "n_pauses": 0}
     assert [row["run_number"] for row in result.tables["per_run"].rows()] == [1]
 
@@ -353,7 +400,7 @@ def test_a_trial_without_fluid_or_a_time_is_said():
                                                      "fluid_ml": [0.1, None, 0.1],
                                                      "start_s": [0.0, 2.5, None]}))
     result = _run(_slice(trials))
-    assert result.metrics["fluid_commanded_ml"] == pytest.approx(0.2)
+    assert result.metrics["fluid_trials_ml"] == pytest.approx(0.2)
     assert result.metrics["n_rewarded"] == 2 and result.metrics["total_trials"] == 3
     notes = "\n".join(result.notes)
     assert "1 trial has no fluid recorded" in notes
@@ -388,8 +435,10 @@ def test_reports_through_the_runner(tmp_path):
                          provenance=runner.Provenance("a" * 40, "b" * 40))
     numbers = json.loads((written / "sim_task" / "session_stats" / "numbers.json").read_text())
     assert numbers["metrics"]["total_trials"] == 2
-    assert numbers["metrics"]["fluid_commanded_ml"] == 0.05
-    assert numbers["units"]["fluid_commanded_ml"] == "mL"
+    assert numbers["metrics"]["fluid_trials_ml"] == 0.05
+    assert numbers["metrics"]["fluid_commanded_ml"] is None  # a synthetic session carries no control record
+    assert numbers["units"]["fluid_commanded_ml"] == numbers["units"]["fluid_manual_ml"] == "mL"
+    assert numbers["block_version"] == 2
     assert numbers["settings"] == {"bin_s": 60.0}
     assert sorted(numbers["tables"]) == ["over_time", "per_run"]
     assert sorted(path.name for path in (written / "sim_task" / "session_stats").iterdir()) == [
@@ -488,7 +537,15 @@ def test_over_time_is_trials_in_navy_with_the_rewarded_in_magenta():
     assert ax.get_ylabel() == "Trials per 5 s"
     assert ax.get_xlabel() == "Minutes from the first run's start"
     assert ax.get_title() == "Trials and rewards over time"
-    assert [text.get_text() for text in figure.figure.legends[0].get_texts()] == ["Trials", "Rewarded"]
+    assert figure.figure.legends == []
+    legend = ax.get_legend()
+    assert [text.get_text() for text in legend.get_texts()] == ["Trials", "Rewarded"]
+    # The title first, then the legend under it, then the plot.
+    renderer = figure.figure.canvas.get_renderer()
+    figure.figure.draw(renderer)
+    title, box, plot = (ax.title.get_window_extent(renderer), legend.get_window_extent(renderer),
+                        ax.get_window_extent(renderer))
+    assert title.y0 >= box.y1 and box.y0 >= plot.y1
     assert "5 trials" in figure.alt and "3 rewarded" in figure.alt and "3 bins" in figure.alt
     assert tuple(figure.figure.get_size_inches()) == (6.0, 2.6)
 

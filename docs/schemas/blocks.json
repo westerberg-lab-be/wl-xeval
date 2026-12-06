@@ -396,7 +396,19 @@
       "metrics": {
         "fluid_commanded_ml": {
           "count": null,
-          "description": "The sum of the trials' `fluid_ml`: the fluid commanded, not delivered (the delivered line counts reward commands, and the fluid received is a reservoir reading; the PI's rule, 2026-10-18).",
+          "description": "The fluid commanded, not delivered (the delivered line counts reward commands, and the fluid received is a reservoir reading; the PI's rule, 2026-10-18): the trials' and the manual rewards', as wl-xcon totals it.",
+          "flaggable": true,
+          "unit": "mL"
+        },
+        "fluid_manual_ml": {
+          "count": null,
+          "description": "The sum of the manual rewards' `ml`, given from the console in the task's runs.",
+          "flaggable": true,
+          "unit": "mL"
+        },
+        "fluid_trials_ml": {
+          "count": null,
+          "description": "The sum of the trials' `fluid_ml`.",
           "flaggable": true,
           "unit": "mL"
         },
@@ -467,7 +479,7 @@
         "title": "Settings",
         "type": "object"
       },
-      "version": 1
+      "version": 2
     },
     {
       "metrics": {

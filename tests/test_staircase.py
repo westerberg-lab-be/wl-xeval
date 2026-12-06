@@ -426,6 +426,11 @@ def test_the_path_is_one_panel_a_staircased_stage_correct_in_magenta():
     assert list(step.get_ydata()) == [4.0, 4.0, 5.0]
     texts = [text.get_text() for text in figure.figure.legends[0].get_texts()]
     assert texts == ["Correct", "Not correct", "Settled: median of the last 20"]
+    # The legend sits under the panels and their trial axis, never above a panel's title.
+    renderer = figure.figure.canvas.get_renderer()
+    figure.figure.draw(renderer)
+    legend = figure.figure.legends[0].get_window_extent(renderer)
+    assert all(legend.y1 <= ax.get_tightbbox(renderer).y0 for ax in figure.figure.get_axes())
     (settled,) = [line for line in crowd.lines if line.get_drawstyle() != "steps-post"]
     assert list(settled.get_ydata()) == [4.0, 4.0]
     assert figure.title == "Staircase path, by stage"

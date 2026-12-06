@@ -1,0 +1,20 @@
+# Environments and build output
+.venv/
+__pycache__/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# The mutation harness's sentinel, present only while a mutation is on disk
+.mutate-in-progress.json
+
+# Neighboring checkouts, inside the repository where CI (or a worktree) puts them
+/wl-preproc/
+/wl-xtasks/
+/wl-xcon/
+
+# Plans' ledgers and drafts: working state, never the record
+.superpowers/

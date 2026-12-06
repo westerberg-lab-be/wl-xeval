@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wl-xeval"
+version = "0.0.1"
+description = "Per-task base analyses, run after wl-preproc: behavior first, neural later"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = [
+    # The arrays every block computes on, and what wl-preproc's readers hand back.
+    "numpy>=1.26",
+    # The session model, the declaration and the report, with the JSON Schemas exported from them.
+    "pydantic>=2",
+    # The figures each block draws, rendered headless (Agg) to PNG.
+    "matplotlib>=3.8",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "coverage>=7.10"]
+# What the tests need in order to import wl-preproc's own readers from its checkout -- not what
+# this package needs: wl-preproc's readers read YAML at import. wl-xcon's `contract` extra holds
+# the same, for the same reason. `tests/test_skeleton.py` reads `wl.yaml` with it too.
+test = ["pyyaml>=6"]
+
+[project.scripts]
+# `wl_xeval.cli` is written by T4; until then the command fails on import.
+wlxe = "wl_xeval.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["wl_xeval*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,30 @@
+# Backlog
+
+Every open idea and to-do for wl-xeval (the Python package `wl_xeval`), one line each. It holds only what is open: git history is the record of what closed. **The reasoning stays where it arose** (a spec, a plan, a review) and is linked, never restated here.
+
+**Rules.**
+1. **An item goes in at the moment it is deferred**, by whoever defers it: a session, a review ruling, a PI request to discuss something later.
+2. **When a plan finishes, its ledger's open deferred findings move here before the ledger is deleted** (`.superpowers/sdd/<plan>/progress.md` is git-ignored and dies with the plan).
+3. **Closing an item removes its line**, in the commit that does the work, whose message names the ID ("closes XE-007"). IDs are never reused.
+4. **Not for decisions.** A question that is the PI's to decide is asked when it arises (CLAUDE.md, "Ask, do not file"), never queued here.
+5. **Session start reads it**, after `docs/CHECKPOINT.md`, which points here.
+
+**Adding one.** Take the next free ID below and raise it by one in the same commit. Write one line in the section of its kind:
+`- **XE-NNN** <title, one sentence> — <date it arose, YYYY-MM-DD>, <link to where> — waits on: <what must happen first, or nothing>`
+No ` — ` inside a field. Link a section, not a file, where one exists. `tests/test_backlog.py` enforces the shape.
+
+**Finding one.** Grep the ID, a block, a repository (`wl-preproc`) or a file. The sections: brainstorms the PI asked to have later; features no plan covers yet; defects and review findings deliberately not fixed; debt; anything that needs the rig or other hardware; and asks of, or waits on, other repositories.
+
+**Next free ID: XE-001.**
+
+## Brainstorms queued for the PI
+
+## Features not yet planned
+
+## Deferred defects
+
+## Debt
+
+## Needs the rig
+
+## Waiting on another repository

@@ -1,0 +1,86 @@
+# wl-xeval, created 2026-12-06 on the PI's "Yes, create it". The per-task base
+# analyses: the analysis repository wl-preproc's design (§11.4) and wl.works'
+# Plan 18 call `wl-bhveval`. That name stays an alias of wl-xtasks in the
+# registry, where it already resolves; this package is registered under its own.
+schema: 1
+slug: wl-xeval
+class: pipeline
+lifecycle: scaffolded
+visibility: public
+remote: https://github.com/westerberg-lab-be/wl-xeval.git
+
+summary: >-
+  Each wl-xtasks task's base analyses, run on a session's canonical NWB file
+  once wl-preproc has written it: shared analysis blocks a task picks and
+  declares beside its own code, with the expectations its results should meet.
+  It writes a report folder of numbers, figures, expectations met or not, and
+  flags against the animal's recent sessions, for wl.works to show. Behavior
+  first; the neural blocks follow once wl-preproc publishes its ephys reader.
+
+status:
+  phase: >-
+    Scaffolded: the package imports and holds nothing else yet. This block is
+    kept short on purpose; where the build is lives in docs/CHECKPOINT.md.
+  next: >-
+    See docs/CHECKPOINT.md and docs/backlog.md; this file does not track them.
+  describes: HEAD
+
+# Where the analyses run: beside wl-preproc on the server, after it writes the
+# canonical NWB. Where it is worked on: the lab's workstations, as wl-preproc.
+runs_on: [serv]
+builds_on: [dws, mws]
+
+third_party:
+  - name: python
+    constraint: ">=3.11"
+    why: >-
+      `tomllib`, which reads a task's analysis declaration, entered the
+      standard library in 3.11. CI runs 3.11 and 3.13.
+  - name: numpy
+    constraint: ">=1.26"
+    why: >-
+      The arrays every block computes on, and what wl-preproc's readers hand
+      back.
+  - name: pydantic
+    constraint: ">=2"
+    why: >-
+      The session model, the declaration and the report, and the JSON Schemas
+      wl.works reads exported from them; version 2's API and schema export.
+  - name: matplotlib
+    constraint: ">=3.8"
+    why: >-
+      Each block's figures, drawn headless (Agg) to PNG in the lab's style.
+
+requires:
+  - name: wl-preproc
+    pinned_at: aa743b5e88369e6bd0a7e622ee4e9ce50ccd27b9
+    for: its readers of the rig record and the canonical NWB
+    why: >-
+      Its readers are imported in exactly one module (`wl_xeval/preproc.py`)
+      and tested against the commit pinned here, which CI checks out; a
+      moving reference would let a change in wl-preproc turn this package's
+      results without anything here changing.
+  - name: wl-xtasks
+    for: each task's analysis declaration; each report records the commit read
+    why: >-
+      A task declares its blocks and expectations beside its own code there.
+      Unpinned: a report names the wl-xtasks commit it read, so what was run
+      is recorded without freezing the library.
+  - name: wl-xcon
+    for: library.bib, the citation keys a declaration's basis names
+    why: >-
+      A declaration's choices cite the lab's library by key, as wl-xtasks'
+      tasks do (wl-xcon's ADR-0010). Unpinned: the keys only grow.
+
+consumes:
+  - name: nwb-session
+    why: >-
+      The canonical NWB file wl-preproc writes for a session is the only input
+      analyzed in production.
+
+# No `publishes` yet. wl-check fails a `publishes` entry whose `at` is not in
+# this repository (C009), so each is added with the task that creates it:
+#   analysis-report-tree    json-schema   docs/schemas                  (T4)
+#   analysis-declaration    json-schema   docs/schemas/declaration.json (T4)
+#   analysis-blocks         json-index    docs/schemas/blocks.json      (T4)
+#   analysis-report-samples test-fixture  docs/fixtures/reports         (T14)

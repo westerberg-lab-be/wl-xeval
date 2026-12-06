@@ -46,7 +46,8 @@ if TYPE_CHECKING:
     from wl_xeval.session import TaskSlice
 
 __all__ = ["FAMILIES", "FAMILY_ORDER", "OTHER", "CORRECT", "ANSWERED", "CATCH", "SHARES", "BehaviorSummary",
-           "family_of", "outcome_order", "fraction", "present_columns", "in_trial_order", "group_label"]
+           "family_of", "outcome_order", "fraction", "counts", "present_columns", "in_trial_order",
+           "group_label"]
 
 #: wl-xcon's families, in the order its `Family` enum lists them.
 FAMILY_ORDER = ("target", "distractor", "withhold", "no engagement", "breaks", "rig")
@@ -135,7 +136,7 @@ def group_label(key: tuple) -> str:
     return ", ".join(parts) if parts else "all trials"
 
 
-def _counts(outcomes: np.ndarray, correct: Sequence[str], answered: Sequence[str]) -> tuple[int, int]:
+def counts(outcomes: np.ndarray, correct: Sequence[str], answered: Sequence[str]) -> tuple[int, int]:
     """How many of `outcomes` were answered, and how many of those were correct."""
     is_answered = np.isin(outcomes, list(answered))
     return int(is_answered.sum()), int((is_answered & np.isin(outcomes, list(correct))).sum())
@@ -184,7 +185,7 @@ class BehaviorSummary:
         trials = in_trial_order(task.trials)
         outcomes = np.asarray(trials["outcome"], dtype=object)
         n_trials = len(trials)
-        n_answered, n_correct = _counts(outcomes, settings.correct, settings.answered)
+        n_answered, n_correct = counts(outcomes, settings.correct, settings.answered)
         answered_outcomes = outcomes[np.isin(outcomes, list(settings.answered))]
         last = answered_outcomes[max(0, len(answered_outcomes) - settings.last_n):]
         n_last, last_correct = len(last), int(np.isin(last, list(settings.correct)).sum())
@@ -209,7 +210,7 @@ class BehaviorSummary:
         groups = trials.groups(kept)
         group_rows = []
         for key, rows in groups:
-            answered, correct = _counts(np.asarray(rows["outcome"], dtype=object), settings.correct,
+            answered, correct = counts(np.asarray(rows["outcome"], dtype=object), settings.correct,
                                         settings.answered)
             group_rows.append({**dict(zip(kept, key, strict=True)), "n": len(rows), "n_answered": answered,
                                "percent_correct": fraction(correct, answered)})
@@ -218,7 +219,7 @@ class BehaviorSummary:
         bin_rows = []
         for start in range(0, n_trials, settings.bin_trials):
             chunk = outcomes[start:start + settings.bin_trials]
-            answered, correct = _counts(chunk, settings.correct, settings.answered)
+            answered, correct = counts(chunk, settings.correct, settings.answered)
             bin_rows.append({"bin": len(bin_rows) + 1, "start_trial": int(trials["trial_id"][start]),
                              "n": len(chunk), "n_answered": answered, "percent_correct": fraction(correct, answered)})
         over_session = Table.from_rows(bin_rows, columns=("bin", "start_trial", "n", "n_answered", "percent_correct"))

@@ -15,11 +15,13 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 
 **Finding one.** Grep the ID, a block, a repository (`wl-preproc`) or a file. The sections: brainstorms the PI asked to have later; features no plan covers yet; defects and review findings deliberately not fixed; debt; anything that needs the rig or other hardware; and asks of, or waits on, other repositories.
 
-**Next free ID: XE-004.**
+**Next free ID: XE-005.**
 
 ## Brainstorms queued for the PI
 
 ## Features not yet planned
+
+- **XE-004** `behavior_summary` knows a catch trial only by how it ended (`correct_reject`, `false_alarm`, `catch_break`); since XE2 a catch's array is in the trials table (a `set_size` with a null `target_place`), so a catch that ended otherwise could be counted too. — 2026-12-06, [the plan's Task 7](superpowers/plans/2026-12-06-wl-xeval.md#task-7-block-behavior_summary) — waits on: nothing
 
 ## Deferred defects
 

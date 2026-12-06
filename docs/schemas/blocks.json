@@ -140,6 +140,76 @@
         "type": "object"
       },
       "version": 1
+    },
+    {
+      "metrics": {
+        "n_cells": {
+          "count": null,
+          "description": "The cells holding at least one trial.",
+          "flaggable": false,
+          "unit": "cells"
+        },
+        "n_trials": {
+          "count": null,
+          "description": "Every trial of the task's runs that were analyzed.",
+          "flaggable": false,
+          "unit": "trials"
+        }
+      },
+      "name": "outcome_grid",
+      "needs": [
+        "trials"
+      ],
+      "settings": {
+        "additionalProperties": false,
+        "properties": {
+          "answered": {
+            "default": [
+              "correct",
+              "early_response",
+              "late_response",
+              "wrong_target",
+              "early_error",
+              "late_error",
+              "correct_reject",
+              "false_alarm",
+              "abort",
+              "target_break",
+              "catch_break"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Answered",
+            "type": "array"
+          },
+          "by": {
+            "default": [
+              "condition",
+              "target_place"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "By",
+            "type": "array"
+          },
+          "correct": {
+            "default": [
+              "correct",
+              "correct_reject"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Correct",
+            "type": "array"
+          }
+        },
+        "title": "Settings",
+        "type": "object"
+      },
+      "version": 1
     }
   ],
   "schema": "wl-xeval/blocks/1"

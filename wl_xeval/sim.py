@@ -54,8 +54,8 @@ VALIDITY_COLUMNS = ("start_s", "stop_s", "label")
 class SimTrial:
     """One synthetic trial: what the rig scored, its block and settings, its go `go_s` after its
     start and the rig's onset `rig_rt_s` after the go, its staircase step (-1 none, 0 or 1), the
-    fluid commanded, its kind and its run; and its array's columns (`session.ARRAY_COLUMNS`), each
-    as given, None for a trial with no array."""
+    fluid commanded, its kind and its run; its array's columns (`session.ARRAY_COLUMNS`), each as
+    given, None for a trial with no array; and its condition."""
 
     outcome: str
     block_type: str = "Main"
@@ -70,6 +70,7 @@ class SimTrial:
     target_direction_deg: float | None = None
     target_eccentricity_deg: float | None = None
     set_size: int | None = None
+    condition: str = "sim"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -90,7 +91,7 @@ def synthetic_session(trials: Sequence[SimTrial], *, subject: str = "sim",
                       task: str = "sim_task", demo: bool = False, marked_bad_runs: Sequence[int] = ()) -> SessionView:
     """A session of `trials`, end to end, every run of `task`, with `marked_bad_runs` marked bad.
     Its trials are numbered from 1; its blocks from 1, a new one at each change of run or block
-    type; every trial is of condition `"sim"`."""
+    type; each trial is of its own condition, `"sim"` unless it names one."""
     rows, events, blocks, spans = [], [], [], {}
     clock, previous = 0.0, None
     for number, trial in enumerate(trials, start=1):
@@ -110,13 +111,14 @@ def synthetic_session(trials: Sequence[SimTrial], *, subject: str = "sim",
         rows.append({"trial_id": number, "run_number": trial.run, "block_id": blocks[-1]["block_id"],
                      "block_type": trial.block_type, "start_s": start, "stop_s": stop, "outcome": trial.outcome,
                      "rig_outcome": trial.outcome, "trial_kind": trial.trial_kind, "stepped": trial.stepped,
-                     "condition": "sim", "fluid_ml": trial.fluid_ml, "shaping": None, "trial_number": number,
+                     "condition": trial.condition, "fluid_ml": trial.fluid_ml, "shaping": None, "trial_number": number,
                      "target_place": trial.target_place, "target_direction_deg": trial.target_direction_deg,
                      "target_eccentricity_deg": trial.target_eccentricity_deg, "set_size": trial.set_size})
         blocks[-1].update(stop_s=stop, n_trials=blocks[-1]["n_trials"] + 1)
         spans[trial.run] = (spans.get(trial.run, (start, stop))[0], stop)
         clock, previous = stop + GAP_S, trial
-    settings, constants = split_settings(["sim"] * len(trials), [dict(trial.settings) for trial in trials])
+    settings, constants = split_settings([trial.condition for trial in trials],
+                                         [dict(trial.settings) for trial in trials])
     for position, row in enumerate(rows):
         row.update({name: values[position] for name, values in settings.items()})
     runs = [{"run_number": run, "start_s": start, "stop_s": stop, "task": task, "task_hash": "sha256:sim",

@@ -102,3 +102,11 @@ def test_a_synthetic_trial_carries_its_array_columns():
     assert [row["trial_number"] for row in rows] == [row["trial_id"] for row in rows] == [1, 2]
     assert [(row["target_place"], row["target_direction_deg"], row["target_eccentricity_deg"], row["set_size"])
             for row in rows] == [(2, 90.0, 8.0, 6), (None, None, None, None)]
+
+
+def test_a_synthetic_trial_names_its_condition():
+    view = sim.synthetic_session([SimTrial("correct", condition="alone", settings={"size": 1}),
+                                  SimTrial("correct", condition="crowd", settings={"size": 2}),
+                                  SimTrial("abort")])
+    assert list(view.trials["condition"]) == ["alone", "crowd", "sim"]
+    assert view.conditions == {"alone": {"size": 1}, "crowd": {"size": 2}, "sim": {}}

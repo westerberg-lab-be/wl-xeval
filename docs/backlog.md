@@ -15,7 +15,7 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 
 **Finding one.** Grep the ID, a block, a repository (`wl-preproc`) or a file. The sections: brainstorms the PI asked to have later; features no plan covers yet; defects and review findings deliberately not fixed; debt; anything that needs the rig or other hardware; and asks of, or waits on, other repositories.
 
-**Next free ID: XE-001.**
+**Next free ID: XE-003.**
 
 ## Brainstorms queued for the PI
 
@@ -24,6 +24,9 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 ## Deferred defects
 
 ## Debt
+
+- **XE-001** `mutation_gate.py --by-time` reads wl-xcon's sweep weights path, which wl-xeval does not hold, so it refuses until wl-xeval measures its own (wl-xcon's `tools/sweep_weights.py`, not copied). — 2026-12-06, [the gate's provenance](../tools/mutation_gate.py) — waits on: a nightly sweep long enough to need shards
+- **XE-002** The report-tree bounds are set from shapes, not blocks or real sessions; re-measure with `tools/measure_report_sizes.py` once T5's figures and T7 to T12's blocks exist. — 2026-12-06, [the measurement](measurements/2026-12-06-report-sizes/README.md) — waits on: T5 and T7 to T12
 
 ## Needs the rig
 

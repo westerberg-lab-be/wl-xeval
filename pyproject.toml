@@ -27,7 +27,6 @@ dev = ["pytest>=8", "coverage>=7.10"]
 test = ["pyyaml>=6"]
 
 [project.scripts]
-# `wl_xeval.cli` is written by T4; until then the command fails on import.
 wlxe = "wl_xeval.cli:main"
 
 [tool.setuptools.packages.find]

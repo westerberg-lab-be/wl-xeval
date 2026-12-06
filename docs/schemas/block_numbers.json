@@ -1,0 +1,73 @@
+{
+  "additionalProperties": false,
+  "description": "A block's numbers, numbers.json, with each metric's unit beside it and the block's version. At most 8388608 bytes (NUMBERS_MAX_BYTES, an engineering default): a writer refuses a larger file whole, never cutting it.",
+  "properties": {
+    "block": {
+      "title": "Block",
+      "type": "string"
+    },
+    "block_version": {
+      "title": "Block Version",
+      "type": "integer"
+    },
+    "metrics": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "title": "Metrics",
+      "type": "object"
+    },
+    "notes": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Notes",
+      "type": "array"
+    },
+    "schema": {
+      "const": "wl-xeval/block_numbers/1",
+      "default": "wl-xeval/block_numbers/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "settings": {
+      "additionalProperties": true,
+      "title": "Settings",
+      "type": "object"
+    },
+    "tables": {
+      "additionalProperties": {
+        "items": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "type": "array"
+      },
+      "title": "Tables",
+      "type": "object"
+    },
+    "units": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Units",
+      "type": "object"
+    }
+  },
+  "required": [
+    "block",
+    "block_version",
+    "metrics",
+    "units"
+  ],
+  "title": "BlockNumbers",
+  "type": "object",
+  "x-max-bytes": 8388608
+}

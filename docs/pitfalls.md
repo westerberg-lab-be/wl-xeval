@@ -44,3 +44,11 @@ commit `wl.yaml` pins (`aa743b5`), and the suite went green on it: a pass there 
 the pin. Point `WLXE_PREPROC` at a checkout of the pin (a worktree of it) when the result matters;
 CI checks out the pin itself. wl-preproc's readers import `wl_sync`, so the local `.venv` needs
 wl-sync at the commit wl-preproc's `pyproject.toml` pins, as CI installs it.
+
+## P6. A hand-break restored within a second can leave its bytecode behind
+
+Python's cached bytecode is checked against the source's size and mtime to the second. A
+hand-break that swaps a same-length piece of text (`return 3` for `return 1`) and is restored
+within the same second leaves the mutated `.pyc` valid, so every later run imports the break: on
+2026-12-06 (T4) a scratch copy's baseline went red on a restored `cli.py`. Run hand-breaks with
+`PYTHONDONTWRITEBYTECODE=1`, and clear `__pycache__` in the copy first.

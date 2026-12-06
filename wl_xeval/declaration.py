@@ -17,8 +17,8 @@ citation keys are in wl-xcon's library, and runs every other, the basis's form i
 holds no `library.bib`, and wl-xtasks' CI runs the full check. The argument has no default, so the
 skip is written by whoever asks for it.
 
-**The registry** is `blocks.BLOCKS`, read when `registry` is None. Until T4 writes
-`wl_xeval/blocks.py` that import fails, and the failure is raised. Only these fields of a block
+**The registry** is `blocks.BLOCKS`, read when `check` runs with `registry` None (empty until the
+first block's task, T7, so every block is then unknown). Only these fields of a block
 class are read: `needs`, `Settings` (a pydantic model) and `metrics` (each with `unit` and
 `flaggable`).
 
@@ -173,7 +173,7 @@ def check(declaration: Declaration, *, library_keys: frozenset[str] | None,
     """One line per problem with `declaration`, none when it may be used. Each check refuses only
     what cannot be (the plan's "Checks")."""
     if registry is None:
-        from wl_xeval.blocks import BLOCKS  # written by T4; until then this raises
+        from wl_xeval.blocks import BLOCKS
 
         registry = BLOCKS
     lines = [] if is_name(declaration.task) else [f"task: {declaration.task!r} breaks the name rule: {_RULE_WORDS}"]
@@ -243,7 +243,7 @@ def _block_lines(field: str, use: BlockUse, used: dict[str, type], registry: Map
         return [f"{field}.name: {use.name!r} is used twice"]
     block = registry.get(use.name)
     if block is None:
-        return [f"{field}.name: no block is named {use.name!r} (known: {', '.join(sorted(registry))})"]
+        return [f"{field}.name: no block is named {use.name!r} (known: {', '.join(sorted(registry)) or 'none'})"]
     used[use.name] = block
     lines = []
     try:

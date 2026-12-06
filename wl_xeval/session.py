@@ -41,8 +41,11 @@ def is_name(text: object) -> bool:
     return isinstance(text, str) and NAME_MIN <= len(text) <= NAME_MAX and NAME_RULE.fullmatch(text) is not None
 
 #: Where a view came from: a canonical NWB file (production), a rig record read through
-#: wl-preproc's readers (tests and sample reports), or `sim.py`.
-SOURCES = ("nwb", "rig_record", "sim")
+#: wl-preproc's readers (tests and sample reports), `sim.py`, or wl-xonline's live stream of the
+#: rig's trial lines (its ask XE4). A live view cannot know `session_datetime` (when its lines
+#: carry no date), `rig`, `montage_id`, `activation_id` or `supersedes_activation_id`; each is
+#: None there, and `report.ReportManifest` accepts None for each.
+SOURCES = ("nwb", "rig_record", "sim", "live_stream")
 
 
 @dataclasses.dataclass(frozen=True)

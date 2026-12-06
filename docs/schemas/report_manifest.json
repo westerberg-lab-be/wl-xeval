@@ -1,0 +1,362 @@
+{
+  "$defs": {
+    "ExcludedRun": {
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "enum": [
+            "marked_bad",
+            "not_selected"
+          ],
+          "title": "Reason",
+          "type": "string"
+        },
+        "run_number": {
+          "title": "Run Number",
+          "type": "integer"
+        },
+        "task": {
+          "title": "Task",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_number",
+        "task",
+        "reason"
+      ],
+      "title": "ExcludedRun",
+      "type": "object"
+    },
+    "Input": {
+      "additionalProperties": false,
+      "description": "A file a report was built from. `task` is the task it was read for; None for the file\nanalyzed. A declaration and a past report are hashed (`sha256`, hex). The analyzed file is\nrecorded by path, size and mtime, the fallback wl.works' Plan 18 section 2.2 names (ask W1);\na rig record's folder by the sum of its files' sizes and the latest of their mtimes.",
+      "properties": {
+        "mtime_utc": {
+          "format": "date-time",
+          "title": "Mtime Utc",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "nwb",
+            "rig_record",
+            "declaration",
+            "past_report"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sha256"
+        },
+        "size": {
+          "title": "Size",
+          "type": "integer"
+        },
+        "task": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Task"
+        }
+      },
+      "required": [
+        "role",
+        "path",
+        "size",
+        "mtime_utc"
+      ],
+      "title": "Input",
+      "type": "object"
+    },
+    "TaskEntry": {
+      "additionalProperties": false,
+      "description": "One task the file records, what became of it, and when and by what it was last run.\n`report` is its `report.json`, relative to the identifier's folder; `lines` are a refused\ndeclaration's problems, one a line.",
+      "properties": {
+        "lines": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Lines",
+          "type": "array"
+        },
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "report": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Report"
+        },
+        "run_at": {
+          "format": "date-time",
+          "title": "Run At",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "analyzed",
+            "no_declaration",
+            "declaration_refused",
+            "no_trials"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "task": {
+          "title": "Task",
+          "type": "string"
+        },
+        "wl_xeval": {
+          "$ref": "#/$defs/WlXeval"
+        },
+        "wl_xtasks_commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wl Xtasks Commit"
+        }
+      },
+      "required": [
+        "task",
+        "status",
+        "run_at",
+        "wl_xeval"
+      ],
+      "title": "TaskEntry",
+      "type": "object"
+    },
+    "WlXeval": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Commit"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "title": "WlXeval",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A file's report manifest, manifest.json: its identity, its inputs and what became of each task it records. The provenance and created_at at its top are the last run's; each task's row keeps its own. At most 262144 bytes (MANIFEST_MAX_BYTES, an engineering default): a writer refuses a larger file whole, never cutting it.",
+  "properties": {
+    "activation_id": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Activation Id"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "demo": {
+      "title": "Demo",
+      "type": "boolean"
+    },
+    "excluded": {
+      "items": {
+        "$ref": "#/$defs/ExcludedRun"
+      },
+      "title": "Excluded",
+      "type": "array"
+    },
+    "identifier": {
+      "title": "Identifier",
+      "type": "string"
+    },
+    "inputs": {
+      "items": {
+        "$ref": "#/$defs/Input"
+      },
+      "title": "Inputs",
+      "type": "array"
+    },
+    "montage_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Montage Id"
+    },
+    "notes": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Notes",
+      "type": "array"
+    },
+    "rig": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Rig"
+    },
+    "schema": {
+      "const": "wl-xeval/report_manifest/1",
+      "default": "wl-xeval/report_manifest/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "session_datetime": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Session Datetime"
+    },
+    "session_id": {
+      "title": "Session Id",
+      "type": "string"
+    },
+    "source": {
+      "enum": [
+        "nwb",
+        "rig_record",
+        "sim",
+        "live_stream"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "subject": {
+      "title": "Subject",
+      "type": "string"
+    },
+    "supersedes_activation_id": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Supersedes Activation Id"
+    },
+    "synthetic": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Synthetic",
+      "type": "array"
+    },
+    "tasks": {
+      "items": {
+        "$ref": "#/$defs/TaskEntry"
+      },
+      "title": "Tasks",
+      "type": "array"
+    },
+    "wl_xeval": {
+      "$ref": "#/$defs/WlXeval"
+    },
+    "wl_xtasks_commit": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Wl Xtasks Commit"
+    }
+  },
+  "required": [
+    "identifier",
+    "subject",
+    "session_id",
+    "demo",
+    "source",
+    "wl_xeval",
+    "created_at"
+  ],
+  "title": "ReportManifest",
+  "type": "object",
+  "x-max-bytes": 262144
+}

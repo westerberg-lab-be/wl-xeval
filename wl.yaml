@@ -78,9 +78,43 @@ consumes:
       The canonical NWB file wl-preproc writes for a session is the only input
       analyzed in production.
 
-# No `publishes` yet. wl-check fails a `publishes` entry whose `at` is not in
-# this repository (C009), so each is added with the task that creates it:
-#   analysis-report-tree    json-schema   docs/schemas                  (T4)
-#   analysis-declaration    json-schema   docs/schemas/declaration.json (T4)
-#   analysis-blocks         json-index    docs/schemas/blocks.json      (T4)
-#   analysis-report-samples test-fixture  docs/fixtures/reports         (T14)
+# Each `publishes` entry is added with the task that creates its file: wl-check fails an entry
+# whose `at` is not in this repository (C009). T14 adds the sample report trees,
+#   analysis-report-samples test-fixture  docs/fixtures/reports
+publishes:
+  - name: analysis-report-tree
+    kind: json-schema
+    at: docs/schemas
+    stability: provisional
+    what: >-
+      The report tree written for each canonical NWB file, keyed by its
+      identifier: manifest.json (report_manifest.json), each task's
+      report.json (task_report.json) and each block's numbers.json
+      (block_numbers.json), with its figures as PNG. A task's folder is
+      replaced whole and alone. Every number is strict JSON (a missing one is
+      null), each metric carries its unit, and each file's byte bound is
+      stated in its schema as x-max-bytes; a file over its bound is refused
+      whole, never cut. Exported from the pydantic models by `wlxe schemas
+      export`, kept current by a CI diff. Provisional until wl.works' 18a-2
+      reads it and T14's sample trees exist.
+
+  - name: analysis-declaration
+    kind: json-schema
+    at: docs/schemas/declaration.json
+    stability: provisional
+    what: >-
+      A task's analysis declaration, tasks/<task name>/analysis.toml in
+      wl-xtasks (format 1): the blocks it uses with their settings and when
+      each runs (online, offline or both), the expectations a session is held
+      to with the basis of each, and the flag settings. Its version is the
+      sha256 of its content, identity and notes left out.
+
+  - name: analysis-blocks
+    kind: json-index
+    at: docs/schemas/blocks.json
+    stability: provisional
+    what: >-
+      The block catalogue: each analysis block's name, version, needs, its
+      settings' JSON Schema, and each metric's unit, description, whether it
+      may be flagged, and the metric holding its count. Empty until the first
+      block (the plan's T7).

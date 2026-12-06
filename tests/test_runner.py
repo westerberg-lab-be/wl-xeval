@@ -1,0 +1,454 @@
+"""The run: tasks found or not, blocks isolated, needs met or not, inputs recorded, each task's
+folder replaced alone, and files held to their bounds. Synthetic sessions and the test blocks of
+`_blocks.py`; the animal's past is passed in (T6 reads it)."""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime as dt
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+from _blocks import PNG, REGISTRY, Crasher, Drawer, EyeNeeder, Skipper, Summary, declare, render, reset
+
+from wl_xeval import report, runner, sim
+from wl_xeval.past import Past
+from wl_xeval.report import BlockNumbers, ReportManifest, TaskReport
+from wl_xeval.sim import EyeTruth, SimTrial
+from wl_xeval.table import Table
+
+NOW = dt.datetime(2027, 1, 14, 15, tzinfo=dt.timezone.utc)
+PROVENANCE = runner.Provenance("a" * 40, "b" * 40)
+
+
+@pytest.fixture(autouse=True)
+def _clean_spies():
+    reset()
+
+
+def _view(**more):
+    return sim.synthetic_session([SimTrial("correct"), SimTrial("error"), SimTrial("correct", run=2)], **more)
+
+
+def _two_tasks():
+    """A session whose run 1 is `sim_task` and run 2 is `other_task`."""
+    view = _view()
+    rows = view.runs.rows()
+    rows[1]["task"] = "other_task"
+    return dataclasses.replace(view, runs=Table.from_rows(rows))
+
+
+class _Past:
+    """A `read_past` that hands each task the same past, and remembers what it was asked."""
+
+    def __init__(self):
+        self.past, self.asked = Past.empty(), []
+
+    def __call__(self, reports_root, subject, task):
+        self.asked.append((reports_root, subject, task))
+        return self.past
+
+
+def _run(view, tmp_path, **more):
+    options = {"xtasks_root": tmp_path / "xtasks", "reports_root": tmp_path / "reports", "library": None,
+               "provenance": PROVENANCE, "registry": REGISTRY, "render": render, "read_past": _Past(), "now": NOW}
+    return runner.run(view, **(options | more))
+
+
+def _manifest(folder: Path) -> ReportManifest:
+    return ReportManifest.model_validate_json((folder / "manifest.json").read_bytes())
+
+
+def _report(folder: Path, task: str = "sim_task") -> TaskReport:
+    return TaskReport.model_validate_json((folder / task / "report.json").read_bytes())
+
+
+def _numbers(folder: Path, block: str, task: str = "sim_task") -> BlockNumbers:
+    return BlockNumbers.model_validate_json((folder / task / block / "numbers.json").read_bytes())
+
+
+def test_a_task_without_a_declaration_is_named_and_runs_nothing(tmp_path):
+    past = _Past()
+    folder = _run(_view(), tmp_path, read_past=past)
+    assert folder == tmp_path / "reports" / "sim" / _view().identity.identifier
+    (row,) = _manifest(folder).tasks
+    assert (row.task, row.status, row.report) == ("sim_task", "no_declaration", None)
+    assert row.reason == "wl-xtasks holds no tasks/sim_task/analysis.toml"
+    assert not (folder / "sim_task").exists()
+    assert past.asked == [] and all(block.calls == [] for block in REGISTRY.values())
+
+
+def test_a_task_whose_name_breaks_the_rule_has_no_declaration(tmp_path):
+    view = _view(task="Pop-Out")
+    (row,) = _manifest(_run(view, tmp_path)).tasks
+    assert (row.task, row.status) == ("Pop-Out", "no_declaration")
+    assert "breaks the name rule" in row.reason
+
+
+def test_a_refused_declaration_is_reported_with_its_lines(tmp_path):
+    path = declare(tmp_path / "xtasks", "sim_task", "test_summary", "test_nonesuch")
+    folder = _run(_view(), tmp_path)
+    (row,) = _manifest(folder).tasks
+    assert (row.status, row.report) == ("declaration_refused", None)
+    assert row.reason == "tasks/sim_task/analysis.toml is refused"
+    assert row.lines == [f"blocks[1].name: no block is named 'test_nonesuch' (known: {', '.join(sorted(REGISTRY))})"]
+    assert Summary.calls == []
+    (declared,) = _manifest(folder).inputs
+    assert (declared.role, declared.sha256) == ("declaration", hashlib.sha256(path.read_bytes()).hexdigest())
+
+
+def test_a_failing_block_fails_alone(tmp_path):
+    declare(tmp_path / "xtasks", "sim_task", "test_crash", "test_summary")
+    folder = _run(_view(), tmp_path)
+    crash, summary = _report(folder).blocks
+    assert (crash.status, crash.numbers) == ("failed", "test_crash/numbers.json")
+    assert crash.reason == "ZeroDivisionError: division by zero"
+    numbers = _numbers(folder, "test_crash")
+    assert numbers.metrics == {"ratio": None} and numbers.units == {"ratio": "ratio"}
+    (trace,) = numbers.notes
+    assert "Traceback (most recent call last)" in trace and "1 / 0" in trace
+    assert summary.status == "ran"
+    assert _manifest(folder).tasks[0].status == "analyzed"
+
+
+def test_skip_is_reported_with_its_reason(tmp_path):
+    declare(tmp_path / "xtasks", "sim_task", "test_skip")
+    folder = _run(_view(), tmp_path)
+    (entry,) = _report(folder).blocks
+    assert (entry.status, entry.reason, entry.numbers) == ("skipped", "no staircased trials in this session", None)
+    assert not (folder / "sim_task" / "test_skip").exists()
+
+
+def test_unmet_needs_skip_without_running(tmp_path):
+    declare(tmp_path / "xtasks", "sim_task", "test_eye")
+    view = _view()
+    assert view.eye is None
+    (entry,) = _report(_run(view, tmp_path)).blocks
+    assert (entry.status, entry.reason) == ("skipped", "no eye data in this file")
+    assert EyeNeeder.calls == []
+    seen = sim.with_synthetic_eye(view, [EyeTruth(1, 0.2, (5.0, 0.0), (), 4.0)])
+    (entry,) = _report(_run(seen, tmp_path)).blocks
+    assert entry.status == "ran" and len(EyeNeeder.calls) == 1
+
+
+@pytest.mark.parametrize(("need", "reason"), sorted(runner.NEED_REASONS.items()))
+def test_each_need_says_why_it_is_unmet(need, reason):
+    class Needy:
+        needs = frozenset({need})
+
+    empty = _view().for_task("sim_task", runs=[])
+    assert runner.unmet_needs(Needy, empty) == [reason]
+
+
+def test_needs_are_met_by_what_the_slice_holds():
+    class Needy:
+        needs = frozenset({"trials", "events", "eye_events", "pupil"})
+
+    view = sim.with_synthetic_eye(_view(), [EyeTruth(1, 0.2, (5.0, 0.0), (), 4.0)])
+    assert runner.unmet_needs(Needy, view.for_task("sim_task")) == []
+    no_events = dataclasses.replace(view, events=Table.from_rows([], columns=("time_s", "code", "trial_id")))
+    assert runner.unmet_needs(Needy, no_events.for_task("sim_task")) == [runner.NEED_REASONS["events"]]
+    blank = dataclasses.replace(view, eye=dataclasses.replace(view.eye, detections={}, pupil={}))
+    assert runner.unmet_needs(Needy, blank.for_task("sim_task")) == [runner.NEED_REASONS["eye_events"],
+                                                                     runner.NEED_REASONS["pupil"]]
+
+
+def test_the_manifest_records_inputs_and_provenance(tmp_path):
+    view = _view()
+    path = declare(tmp_path / "xtasks", "sim_task", "test_summary")
+    rig = tmp_path / "session"
+    (rig / "xcon").mkdir(parents=True)
+    (rig / "xcon" / "runs.jsonl").write_bytes(b"x" * 10)
+    (rig / "xcon" / "trials.jsonl").write_bytes(b"y" * 5)
+    nwb = tmp_path / "file.nwb"
+    nwb.write_bytes(b"z" * 123)
+    as_nwb = dataclasses.replace(view, identity=dataclasses.replace(view.identity, source="nwb"))
+    manifest = _manifest(_run(as_nwb, tmp_path, source_path=nwb))
+    source, declared = manifest.inputs
+    assert (source.role, source.task, source.path, source.size, source.sha256) == ("nwb", None, str(nwb), 123, None)
+    assert source.mtime_utc == dt.datetime.fromtimestamp(nwb.stat().st_mtime, dt.timezone.utc)
+    assert (declared.role, declared.task, declared.path) == ("declaration", "sim_task", "tasks/sim_task/analysis.toml")
+    assert (declared.size, declared.sha256) == (path.stat().st_size, hashlib.sha256(path.read_bytes()).hexdigest())
+    assert (manifest.wl_xeval.commit, manifest.wl_xtasks_commit, manifest.created_at) == ("a" * 40, "b" * 40, NOW)
+    assert manifest.wl_xeval.version == "0.0.1"
+    (row,) = manifest.tasks
+    assert (row.run_at, row.wl_xeval.commit, row.wl_xtasks_commit) == (NOW, "a" * 40, "b" * 40)
+    assert row.notes == ["no library was given, so the declaration's citation keys were not checked"]
+    assert (manifest.identifier, manifest.subject, manifest.source, manifest.synthetic) == (
+        view.identity.identifier, "sim", "nwb", ["session"])
+    assert manifest.session_datetime == view.identity.session_datetime
+    as_rig = dataclasses.replace(view, identity=dataclasses.replace(view.identity, source="rig_record"))
+    (source, _) = _manifest(_run(as_rig, tmp_path, source_path=rig)).inputs
+    newest = max(item.stat().st_mtime for item in (rig / "xcon").iterdir())
+    assert (source.role, source.size) == ("rig_record", 15)
+    assert source.mtime_utc == dt.datetime.fromtimestamp(newest, dt.timezone.utc)
+    with pytest.raises(ValueError, match="a 'sim' view is read from no file"):
+        _run(view, tmp_path, source_path=nwb)
+
+
+def test_with_a_library_the_citation_keys_are_checked(tmp_path, library_path):
+    extra = '\n[flags]\n'  # nothing watched: T6 judges what is
+    declare(tmp_path / "xtasks", "sim_task", "test_summary", extra=extra)
+    (row,) = _manifest(_run(_view(), tmp_path, library=library_path)).tasks
+    assert (row.status, row.notes) == ("analyzed", [])
+
+
+def test_each_task_in_a_file_gets_its_own_report(tmp_path):
+    view = _two_tasks()
+    declare(tmp_path / "xtasks", "sim_task", "test_summary")
+    declare(tmp_path / "xtasks", "other_task", "test_summary")
+    folder = _run(view, tmp_path)
+    assert [(row.task, row.status, row.report) for row in _manifest(folder).tasks] == [
+        ("sim_task", "analyzed", "sim_task/report.json"), ("other_task", "analyzed", "other_task/report.json")]
+    assert (_report(folder, "sim_task").runs, _report(folder, "other_task").runs) == ([1], [2])
+    assert _numbers(folder, "test_summary", "sim_task").metrics["n_trials"] == 2
+    assert _numbers(folder, "test_summary", "other_task").metrics["n_trials"] == 1
+    assert [call[0].task for call in Summary.calls] == ["sim_task", "other_task"]
+
+
+def test_one_task_is_rerun_without_touching_another(tmp_path):
+    """wl.works' ask 1: `task=` analyzes one task and replaces only its folder. Run A, then B, then
+    A again: B's folder is untouched, and the manifest keeps both rows."""
+    view = _two_tasks()
+    declare(tmp_path / "xtasks", "sim_task", "test_summary")
+    declare(tmp_path / "xtasks", "other_task", "test_summary")
+    folder = _run(view, tmp_path, task="sim_task")
+    assert [row.task for row in _manifest(folder).tasks] == ["sim_task"]
+    _run(view, tmp_path, task="other_task", now=NOW + dt.timedelta(hours=1))
+    b_files = {path: (path.read_bytes(), path.stat().st_ino, path.stat().st_mtime_ns)
+               for path in sorted((folder / "other_task").rglob("*")) if path.is_file()}
+    assert b_files
+    later = NOW + dt.timedelta(hours=2)
+    _run(view, tmp_path, task="sim_task", now=later)
+    assert {path: (path.read_bytes(), path.stat().st_ino, path.stat().st_mtime_ns)
+            for path in sorted((folder / "other_task").rglob("*")) if path.is_file()} == b_files
+    manifest = _manifest(folder)
+    assert [(row.task, row.status, row.run_at) for row in manifest.tasks] == [
+        ("sim_task", "analyzed", later), ("other_task", "analyzed", NOW + dt.timedelta(hours=1))]
+    assert [(item.task, item.path) for item in manifest.inputs] == [
+        ("sim_task", "tasks/sim_task/analysis.toml"), ("other_task", "tasks/other_task/analysis.toml")]
+    assert sorted(path.name for path in folder.iterdir()) == ["manifest.json", "other_task", "sim_task"]
+    assert [call[0].task for call in Summary.calls] == ["sim_task", "other_task", "sim_task"]
+
+
+def test_a_task_rerun_without_its_declaration_loses_its_old_folder(tmp_path):
+    declare(tmp_path / "xtasks", "sim_task", "test_summary")
+    folder = _run(_view(), tmp_path)
+    assert (folder / "sim_task" / "report.json").is_file()
+    (tmp_path / "xtasks" / "tasks" / "sim_task" / "analysis.toml").unlink()
+    _run(_view(), tmp_path, task="sim_task")
+    assert not (folder / "sim_task").exists()
+    assert _manifest(folder).tasks[0].status == "no_declaration"
+
+
+def test_a_task_the_file_does_not_record_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="the file records no task 'nonesuch'; it records sim_task"):
+        _run(_view(), tmp_path, task="nonesuch")
+    assert not (tmp_path / "reports").exists()
+
+
+def test_runs_left_out_are_named_and_a_task_with_no_trials_runs_nothing(tmp_path):
+    declare(tmp_path / "xtasks", "sim_task", "test_summary")
+    folder = _run(_view(marked_bad_runs=[1]), tmp_path, runs=[1])
+    manifest = _manifest(folder)
+    assert [(row.run_number, row.task, row.reason) for row in manifest.excluded] == [
+        (1, "sim_task", "marked_bad"), (2, "sim_task", "not_selected")]
+    (row,) = manifest.tasks
+    assert (row.status, row.reason, row.report) == ("no_trials", "no trials in this task's selected runs", None)
+    assert Summary.calls == []
+    folder = _run(_view(), tmp_path, runs=[2])
+    assert _report(folder).runs == [2] and _numbers(folder, "test_summary").metrics["n_trials"] == 1
+
+
+def test_online_blocks_are_wl_xonlines_and_both_run_here(tmp_path):
+    """XE1: the runner runs `offline` and `both` blocks only."""
+    declare(tmp_path / "xtasks", "sim_task", "test_summary:online", "test_draw:both")
+    online, both = _report(_run(_view(), tmp_path)).blocks
+    assert (online.status, online.reason) == ("skipped", 'when = "online": wl-xonline runs it live, during the session')
+    assert (online.version, both.status) == (2, "ran")
+    assert Summary.calls == [] and len(Drawer.calls) == 1
+
+
+def test_the_settings_are_resolved_over_the_blocks_defaults(tmp_path):
+    declare(tmp_path / "xtasks", "sim_task", "test_summary", extra="[blocks.settings]\nlast_n = 20\n")
+    folder = _run(_view(), tmp_path)
+    numbers = _numbers(folder, "test_summary")
+    assert numbers.settings == {"last_n": 20, "correct": ["correct"]}
+    assert (numbers.block, numbers.block_version, numbers.notes) == ("test_summary", 2, ["a test block"])
+    assert numbers.metrics == {"n_trials": 3, "percent_correct": pytest.approx(2 / 3)}
+    assert numbers.units == {"n_trials": "trials", "percent_correct": "fraction"}
+    assert numbers.tables == {"by_outcome": [{"outcome": "correct", "n": 2}, {"outcome": "error", "n": 1}]}
+    (_, settings, _), = Summary.calls
+    assert settings.last_n == 20
+
+
+def test_figures_are_rendered_and_listed(tmp_path):
+    declare(tmp_path / "xtasks", "sim_task", "test_draw")
+    drawn = []
+    folder = _run(_view(), tmp_path, render=lambda figure: drawn.append(figure) or PNG)
+    (entry,) = _report(folder).blocks
+    assert [(item.name, item.title, item.alt, item.file) for item in entry.figures] == [
+        ("outcomes", "Outcomes", "A bar per outcome.", "test_draw/outcomes.png")]
+    assert (folder / "sim_task" / "test_draw" / "outcomes.png").read_bytes() == PNG
+    assert drawn == ["a figure"]
+
+
+def test_a_figure_that_cannot_be_drawn_fails_its_block(tmp_path):
+    declare(tmp_path / "xtasks", "sim_task", "test_draw", "test_summary")
+
+    def broken(figure):
+        raise RuntimeError("no canvas")
+
+    folder = _run(_view(), tmp_path, render=broken)
+    draw, summary = _report(folder).blocks
+    assert (draw.status, draw.figures, draw.numbers) == ("failed", [], None)
+    assert draw.reason == "figure 'outcomes' could not be rendered: RuntimeError: no canvas"
+    assert not (folder / "sim_task" / "test_draw").exists()
+    assert summary.status == "ran"
+
+
+def test_a_file_over_its_bound_fails_its_block_naming_the_bound(tmp_path, monkeypatch):
+    """wl.works' ask 3, in the run: the file is refused whole and its block says which bound."""
+    declare(tmp_path / "xtasks", "sim_task", "test_draw", "test_summary")
+    monkeypatch.setitem(report.BOUNDS, ".png", ("FIGURE_MAX_BYTES", 10))
+    folder = _run(_view(), tmp_path)
+    draw, summary = _report(folder).blocks
+    assert draw.status == "failed"
+    assert draw.reason == f"test_draw/outcomes.png is {len(PNG)} bytes, over its bound FIGURE_MAX_BYTES (10 bytes)"
+    assert not (folder / "sim_task" / "test_draw").exists()
+    assert summary.status == "ran" and (folder / "sim_task" / "test_summary" / "numbers.json").is_file()
+
+
+def test_a_report_over_its_bound_writes_nothing(tmp_path, monkeypatch):
+    declare(tmp_path / "xtasks", "sim_task", "test_summary")
+    monkeypatch.setitem(report.BOUNDS, "report.json", ("REPORT_MAX_BYTES", 10))
+    with pytest.raises(report.ReportTooLarge, match="sim_task/report.json is .* REPORT_MAX_BYTES"):
+        _run(_view(), tmp_path)
+    assert not (tmp_path / "reports").exists()
+
+
+def test_expectations_and_flags_wait_for_t6(tmp_path):
+    """T6 judges expectations and flags. Until it is written, a declaration holding either is refused
+    by `Unwired`, never reported with them dropped, and nothing is written."""
+    expectation = ('\n[[expectations]]\nid = "bar"\nmetric = "test_summary.percent_correct"\nat_least = 0.8\n'
+                   'basis = "engineering: a test"\n')
+    declare(tmp_path / "xtasks", "sim_task", "test_summary", extra=expectation)
+    with pytest.raises(runner.Unwired, match="T6"):
+        _run(_view(), tmp_path)
+    declare(tmp_path / "xtasks", "sim_task", "test_summary",
+            extra='[blocks.flags]\nwatch = ["test_summary.percent_correct"]\n')
+    with pytest.raises(runner.Unwired, match="T6"):
+        _run(_view(), tmp_path)
+    (tmp_path / "xtasks" / "tasks" / "sim_task" / "analysis.toml").write_text(
+        'format = 1\ntask = "sim_task"\ntitle = "t"\ndesigned_by = []\n'
+        '[flags]\nwatch = ["test_summary.percent_correct"]\n[[blocks]]\nname = "test_summary"\n')
+    with pytest.raises(runner.Unwired, match="T6"):
+        _run(_view(), tmp_path)
+    assert not (tmp_path / "reports").exists()
+
+
+def test_the_past_is_read_for_each_task_and_handed_to_its_blocks(tmp_path):
+    declare(tmp_path / "xtasks", "sim_task", "test_summary")
+    past = _Past()
+    _run(_view(), tmp_path, read_past=past)
+    assert past.asked == [(tmp_path / "reports", "sim", "sim_task")]
+    ((_, _, given),) = Summary.calls
+    assert given is past.past
+
+
+def test_without_a_past_reader_the_run_refuses_until_t6_writes_one(tmp_path):
+    """`read_past` is T6's. Until it is written, a run that would hand a block its past raises."""
+    declare(tmp_path / "xtasks", "sim_task", "test_summary")
+    with pytest.raises(ImportError, match="read_past"):
+        _run(_view(), tmp_path, read_past=None)
+
+
+def test_without_a_renderer_figures_wait_for_t5(tmp_path):
+    declare(tmp_path / "xtasks", "sim_task", "test_draw")
+    (entry,) = _report(_run(_view(), tmp_path, render=None)).blocks
+    assert entry.status == "failed" and "ModuleNotFoundError" in entry.reason and "figures" in entry.reason
+
+
+def test_run_block_isolates_one_block(tmp_path):
+    """wl-xonline's ask XE5: one block, isolated as the runner isolates it, never raising."""
+    task = _view().for_task("sim_task")
+    entry, numbers, figures = runner.run_block(Crasher, task, {}, Past.empty())
+    assert (entry.name, entry.version, entry.status, figures) == ("test_crash", 1, "failed", ())
+    assert numbers.notes and "ZeroDivisionError" in numbers.notes[0]
+    entry, numbers, figures = runner.run_block(Skipper, task, {}, Past.empty())
+    assert (entry.status, numbers, figures) == ("skipped", None, ())
+    entry, numbers, figures = runner.run_block(Drawer, task, {}, Past.empty())
+    assert (entry.status, entry.numbers, [figure.name for figure in figures]) == (
+        "ran", "test_draw/numbers.json", ["outcomes"])
+    assert numbers.metrics == {"value": None}
+
+
+def test_a_result_that_cannot_be_written_fails_its_block():
+    class Odd(Drawer):
+        def result(self, task, settings, past):
+            from wl_xeval.blocks import BlockResult
+
+            return BlockResult(metrics={"value": 1.0}, tables={"odd": Table({"thing": [object()]})})
+
+    entry, numbers, _ = runner.run_block(Odd, _view().for_task("sim_task"), {}, Past.empty())
+    assert (entry.status, numbers) == ("failed", None)
+    assert entry.reason.startswith("its result cannot be written: ")
+
+
+def test_a_long_reason_and_traceback_are_cut_saying_so():
+    class Loud(Crasher):
+        def result(self, task, settings, past):
+            raise ValueError("x" * 5000)
+
+    class Louder(Crasher):
+        def result(self, task, settings, past):
+            raise ValueError("y" * 30000)
+
+    entry, _, _ = runner.run_block(Loud, _view().for_task("sim_task"), {}, Past.empty())
+    assert entry.reason == "ValueError: " + "x" * (runner.REASON_CHARS - 12) + " [3012 characters cut]"
+    _, numbers, _ = runner.run_block(Louder, _view().for_task("sim_task"), {}, Past.empty())
+    (trace,) = numbers.notes
+    assert trace.startswith("[") and " characters cut] " in trace and trace.endswith("y" * 100 + "\n")
+    assert len(trace) < runner.TRACEBACK_CHARS + 40
+
+
+def test_the_reader_notes_and_path_named_tasks_reach_the_manifest(tmp_path):
+    view = dataclasses.replace(_view(), notes=("words.jsonl line 3: not a word",))
+    rows = view.runs.rows()
+    for row in rows:
+        row["task"] = "/placeholder-root/tasks/sim_task.py"
+    view = dataclasses.replace(view, runs=Table.from_rows(rows))
+    manifest = _manifest(_run(view, tmp_path))
+    assert manifest.notes == ["words.jsonl line 3: not a word", *view.task_notes()]
+    assert len(view.task_notes()) == 2 and "read as 'sim_task'" in view.task_notes()[0]
+    assert [row.task for row in manifest.tasks] == ["sim_task"]
+
+
+def test_a_reports_task_hashes_are_its_own_runs(tmp_path):
+    view = _two_tasks()
+    rows = view.runs.rows()
+    rows[0]["task_hash"], rows[1]["task_hash"] = "sha256:b", "sha256:a"
+    view = dataclasses.replace(view, runs=Table.from_rows(rows))
+    declare(tmp_path / "xtasks", "sim_task", "test_summary")
+    declare(tmp_path / "xtasks", "other_task", "test_summary")
+    folder = _run(view, tmp_path)
+    assert _report(folder, "sim_task").task_hashes == ["sha256:b"]
+    assert _report(folder, "other_task").task_hashes == ["sha256:a"]
+    rows[1]["task"] = "sim_task"
+    folder = _run(dataclasses.replace(view, runs=Table.from_rows(rows)), tmp_path)
+    assert _report(folder).task_hashes == ["sha256:a", "sha256:b"]
+    assert _report(folder).declaration.version.startswith("sha256:")
+
+
+def test_every_file_written_is_strict_json_and_reads_back(tmp_path):
+    declare(tmp_path / "xtasks", "sim_task", "test_summary", "test_crash", "test_draw")
+    folder = _run(_view(), tmp_path)
+    for path in folder.rglob("*.json"):
+        json.loads(path.read_bytes(), parse_constant=lambda constant, path=path: pytest.fail(f"{path}: {constant}"))
+    _manifest(folder), _report(folder)
+    assert {path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file()} == {
+        "manifest.json", "sim_task/report.json", "sim_task/test_summary/numbers.json",
+        "sim_task/test_crash/numbers.json", "sim_task/test_draw/numbers.json", "sim_task/test_draw/outcomes.png"}
+    assert not list((tmp_path / "reports" / "sim").glob("*.partial-*"))

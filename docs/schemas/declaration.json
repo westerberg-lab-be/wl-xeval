@@ -1,0 +1,195 @@
+{
+  "$defs": {
+    "BlockUse": {
+      "additionalProperties": false,
+      "description": "One block the task's sessions are analyzed with: its settings over its defaults, its own\nflag settings if any, and when it runs.",
+      "properties": {
+        "flags": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FlagSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "settings": {
+          "additionalProperties": true,
+          "title": "Settings",
+          "type": "object"
+        },
+        "when": {
+          "default": "offline",
+          "enum": [
+            "online",
+            "offline",
+            "both"
+          ],
+          "title": "When",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "BlockUse",
+      "type": "object"
+    },
+    "Expectation": {
+      "additionalProperties": false,
+      "description": "A bound a session's metric is held to, and the basis of the bound.",
+      "properties": {
+        "at_least": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "At Least"
+        },
+        "at_most": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "At Most"
+        },
+        "basis": {
+          "title": "Basis",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "metric": {
+          "title": "Metric",
+          "type": "string"
+        },
+        "min_n": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min N"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "metric",
+        "basis"
+      ],
+      "title": "Expectation",
+      "type": "object"
+    },
+    "FlagSettings": {
+      "additionalProperties": false,
+      "description": "How a session is compared with the animal's recent ones. The defaults are the builder's\nengineering defaults, and a declaration may change any. Which fields a block's own `flags` set\nis its `model_fields_set`, for the flags (T6) to lay over the declaration's.",
+      "properties": {
+        "min_sessions": {
+          "default": 5,
+          "minimum": 1,
+          "title": "Min Sessions",
+          "type": "integer"
+        },
+        "threshold": {
+          "default": 3.0,
+          "exclusiveMinimum": 0,
+          "title": "Threshold",
+          "type": "number"
+        },
+        "watch": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Watch",
+          "type": "array"
+        },
+        "window": {
+          "default": 10,
+          "minimum": 1,
+          "title": "Window",
+          "type": "integer"
+        }
+      },
+      "title": "FlagSettings",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "blocks": {
+      "items": {
+        "$ref": "#/$defs/BlockUse"
+      },
+      "title": "Blocks",
+      "type": "array"
+    },
+    "designed_by": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Designed By",
+      "type": "array"
+    },
+    "expectations": {
+      "items": {
+        "$ref": "#/$defs/Expectation"
+      },
+      "title": "Expectations",
+      "type": "array"
+    },
+    "flags": {
+      "$ref": "#/$defs/FlagSettings"
+    },
+    "format": {
+      "const": 1,
+      "title": "Format",
+      "type": "integer"
+    },
+    "task": {
+      "title": "Task",
+      "type": "string"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "format",
+    "task",
+    "title",
+    "designed_by",
+    "blocks"
+  ],
+  "title": "Declaration",
+  "type": "object"
+}

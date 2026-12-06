@@ -1,0 +1,55 @@
+{
+  "assumptions": {
+    "BLOCKS_IN_REPORT": 12,
+    "EXPECTATIONS": 30,
+    "FLAGS": 30,
+    "LINES": 30,
+    "NOTES": 20,
+    "PAST_REPORTS": 60,
+    "TASKS": 6,
+    "TRIALS": 5000,
+    "WINDOW": 10
+  },
+  "figure_png_bytes_by_dpi": {
+    "150": 184129,
+    "300": 405585
+  },
+  "manifest_json_bytes": 57477,
+  "numbers_json": {
+    "by_session": {
+      "fuzz/c3fuzzblfo8er8/task/2027-01-14_01": {
+        "per_trial_bytes_per_trial": 224.3,
+        "trials": 78,
+        "trials_table_bytes_per_trial": 465.7
+      },
+      "fuzz/c3fuzzdmpt52j8/task/2027-01-14_01": {
+        "per_trial_bytes_per_trial": 223.8,
+        "trials": 80,
+        "trials_table_bytes_per_trial": 547.9
+      },
+      "fuzz/c3fuzzmqar0dl2/task/2027-01-14_01": {
+        "per_trial_bytes_per_trial": 222.3,
+        "trials": 9,
+        "trials_table_bytes_per_trial": 597.7
+      },
+      "popout-standard/sessions/2027-01-14_01": {
+        "per_trial_bytes_per_trial": 212.7,
+        "trials": 3,
+        "trials_table_bytes_per_trial": 1173.0
+      },
+      "reference-mac/sessions/2026-12-05_01": {
+        "per_trial_bytes_per_trial": 228.2,
+        "trials": 5,
+        "trials_table_bytes_per_trial": 1201.8
+      },
+      "reference-wh-dws0/sessions/2026-12-05_01": {
+        "per_trial_bytes_per_trial": 228.0,
+        "trials": 5,
+        "trials_table_bytes_per_trial": 341.4
+      }
+    },
+    "widest_at_TRIALS_bytes": 6009000,
+    "widest_bytes_per_trial": 1201.8
+  },
+  "report_json_bytes": 86005
+}

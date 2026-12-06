@@ -83,7 +83,13 @@ jobs:
           )"
           pip install "$req"
       - run: pip install -e ".[dev,test]"
-      # T4 adds a "schemas are current" step here.
+      - name: The exported schemas are current
+        # `wlxe schemas export` writes docs/schemas from the models; wl.works builds against the
+        # committed files, so a difference, or an exported file never committed, fails the step.
+        run: |
+          wlxe schemas export docs/schemas
+          git add --intent-to-add docs/schemas
+          git diff --exit-code docs/schemas
       - run: pytest -q
         env:
           WLXE_REQUIRE_PREPROC: "1"

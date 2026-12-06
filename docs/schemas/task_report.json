@@ -1,0 +1,379 @@
+{
+  "$defs": {
+    "BasisModel": {
+      "additionalProperties": false,
+      "properties": {
+        "date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Date"
+        },
+        "keys": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Keys",
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "citation",
+            "pi_rule",
+            "engineering"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "text": {
+          "default": "",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "BasisModel",
+      "type": "object"
+    },
+    "BlockEntry": {
+      "additionalProperties": false,
+      "description": "A block's outcome. `numbers` is its `numbers.json`, relative to the task's folder: present\nwhen it ran, and when it failed (its notes then hold the traceback).",
+      "properties": {
+        "figures": {
+          "items": {
+            "$ref": "#/$defs/FigureEntry"
+          },
+          "title": "Figures",
+          "type": "array"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "numbers": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Numbers"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "ran",
+            "skipped",
+            "failed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "status"
+      ],
+      "title": "BlockEntry",
+      "type": "object"
+    },
+    "DeclarationRef": {
+      "additionalProperties": false,
+      "description": "The declaration used: its path in wl-xtasks and its version.",
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "version"
+      ],
+      "title": "DeclarationRef",
+      "type": "object"
+    },
+    "ExpectationResult": {
+      "additionalProperties": false,
+      "properties": {
+        "at_least": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "At Least"
+        },
+        "at_most": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "At Most"
+        },
+        "basis": {
+          "$ref": "#/$defs/BasisModel"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "metric": {
+          "title": "Metric",
+          "type": "string"
+        },
+        "n": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "N"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "title": "Reason",
+          "type": "string"
+        },
+        "result": {
+          "enum": [
+            "met",
+            "not_met",
+            "not_evaluable"
+          ],
+          "title": "Result",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "required": [
+        "id",
+        "metric",
+        "result",
+        "basis"
+      ],
+      "title": "ExpectationResult",
+      "type": "object"
+    },
+    "FigureEntry": {
+      "additionalProperties": false,
+      "description": "A block's figure: its title, alt text and PNG file, relative to the task's folder; the bound is the PNG file's. At most 2097152 bytes (FIGURE_MAX_BYTES, an engineering default): a writer refuses a larger file whole, never cutting it.",
+      "properties": {
+        "alt": {
+          "title": "Alt",
+          "type": "string"
+        },
+        "file": {
+          "title": "File",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "title",
+        "alt",
+        "file"
+      ],
+      "title": "FigureEntry",
+      "type": "object",
+      "x-max-bytes": 2097152
+    },
+    "FlagResult": {
+      "additionalProperties": false,
+      "properties": {
+        "compared": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Compared",
+          "type": "array"
+        },
+        "direction": {
+          "enum": [
+            "above",
+            "below"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "median": {
+          "title": "Median",
+          "type": "number"
+        },
+        "metric": {
+          "title": "Metric",
+          "type": "string"
+        },
+        "n_past": {
+          "title": "N Past",
+          "type": "integer"
+        },
+        "scale": {
+          "title": "Scale",
+          "type": "number"
+        },
+        "threshold": {
+          "title": "Threshold",
+          "type": "number"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        },
+        "window": {
+          "title": "Window",
+          "type": "integer"
+        },
+        "z": {
+          "title": "Z",
+          "type": "number"
+        }
+      },
+      "required": [
+        "metric",
+        "value",
+        "median",
+        "scale",
+        "z",
+        "threshold",
+        "window",
+        "n_past",
+        "direction",
+        "compared"
+      ],
+      "title": "FlagResult",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One task's report, report.json: its blocks' outcomes, its expectations and its flags. At most 262144 bytes (REPORT_MAX_BYTES, an engineering default): a writer refuses a larger file whole, never cutting it.",
+  "properties": {
+    "blocks": {
+      "items": {
+        "$ref": "#/$defs/BlockEntry"
+      },
+      "title": "Blocks",
+      "type": "array"
+    },
+    "declaration": {
+      "$ref": "#/$defs/DeclarationRef"
+    },
+    "expectations": {
+      "items": {
+        "$ref": "#/$defs/ExpectationResult"
+      },
+      "title": "Expectations",
+      "type": "array"
+    },
+    "flag_notes": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Flag Notes",
+      "type": "array"
+    },
+    "flags": {
+      "items": {
+        "$ref": "#/$defs/FlagResult"
+      },
+      "title": "Flags",
+      "type": "array"
+    },
+    "runs": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Runs",
+      "type": "array"
+    },
+    "schema": {
+      "const": "wl-xeval/task_report/1",
+      "default": "wl-xeval/task_report/1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "task": {
+      "title": "Task",
+      "type": "string"
+    },
+    "task_hashes": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Task Hashes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "task",
+    "task_hashes",
+    "runs",
+    "declaration",
+    "blocks"
+  ],
+  "title": "TaskReport",
+  "type": "object",
+  "x-max-bytes": 262144
+}

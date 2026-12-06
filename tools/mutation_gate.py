@@ -127,6 +127,9 @@ RETURNS: dict[str, str] = {
     # wl-xonline's XE3: the outcome grid. A neutered `run` returns no `BlockResult`, a neutered
     # helper no test, value, column or luminance; the block's tests read each.
     "outcome_grid": "[]",
+    # T8: reaction times. A neutered `run` returns no `BlockResult`, a neutered helper no times,
+    # table, slope or figure; the block's tests read each.
+    "reaction_times": "[]",
 }
 
 #: Modules with nothing to neuter, and why. An entry here is a claim someone made,

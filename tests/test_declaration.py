@@ -360,8 +360,8 @@ def test_without_a_registry_the_blocks_module_is_read(tmp_path, monkeypatch):
 
     declaration = load(tmp_path, FULL).declaration
     assert d.check(declaration, library_keys=LIBRARY)[:2] == [
-        "blocks[0].name: no block is named 'stub_summary' (known: behavior_summary, outcome_grid)",
-        "blocks[1].name: no block is named 'stub_timing' (known: behavior_summary, outcome_grid)"]
+        "blocks[0].name: no block is named 'stub_summary' (known: behavior_summary, outcome_grid, reaction_times)",
+        "blocks[1].name: no block is named 'stub_timing' (known: behavior_summary, outcome_grid, reaction_times)"]
     monkeypatch.setattr(blocks, "BLOCKS", REGISTRY)
     assert d.check(declaration, library_keys=LIBRARY) == []
 

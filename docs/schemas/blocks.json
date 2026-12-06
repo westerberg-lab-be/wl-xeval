@@ -210,6 +210,187 @@
         "type": "object"
       },
       "version": 1
+    },
+    {
+      "metrics": {
+        "median_rt_s": {
+          "count": "n_rt",
+          "description": "The median offline reaction time over the considered trials that have one.",
+          "flaggable": true,
+          "unit": "s"
+        },
+        "n_compared": {
+          "count": null,
+          "description": "The considered trials compared with the rig: `rig_onset_code` declared, the go found and the eye seen at it.",
+          "flaggable": false,
+          "unit": "trials"
+        },
+        "n_considered": {
+          "count": null,
+          "description": "The trials that ended in one of `outcomes`.",
+          "flaggable": false,
+          "unit": "trials"
+        },
+        "n_rt": {
+          "count": null,
+          "description": "The considered trials with an offline reaction time.",
+          "flaggable": false,
+          "unit": "trials"
+        },
+        "share_below_floor": {
+          "count": "n_rt",
+          "description": "The offline reaction times under `floor_s`.",
+          "flaggable": true,
+          "unit": "fraction"
+        },
+        "share_disagree": {
+          "count": "n_compared",
+          "description": "The trials compared whose offline and rig reaction times differ by more than `disagree_s`, or where only one of the two found a saccade.",
+          "flaggable": true,
+          "unit": "fraction"
+        },
+        "share_missing": {
+          "count": "n_considered",
+          "description": "The considered trials with no offline reaction time (no go, the eye not seen at the go, or no saccade in the window).",
+          "flaggable": true,
+          "unit": "fraction"
+        },
+        "slope_s_per_item": {
+          "count": "n_rt",
+          "description": "The least-squares slope of the median reaction time over `slope_by`, over the trials matching `slope_where`.",
+          "flaggable": false,
+          "unit": "s per item"
+        }
+      },
+      "name": "reaction_times",
+      "needs": [
+        "events",
+        "eye_events",
+        "trials"
+      ],
+      "settings": {
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "default": [],
+            "description": "The trial columns the groups are made by; none, and every considered trial is one group. The builder's default, not a decision of the PI's.",
+            "items": {
+              "type": "string"
+            },
+            "title": "By",
+            "type": "array"
+          },
+          "detector": {
+            "default": "engbert_kliegl",
+            "description": "The offline detector whose saccades are read: Engbert-Kliegl, which wl-xcon's online detection mirrors (its decision EYE-19, on [@engbert2003microsaccades]). The builder's default, not a decision of the PI's.",
+            "title": "Detector",
+            "type": "string"
+          },
+          "disagree_s": {
+            "default": 0.02,
+            "description": "How far apart, in seconds, the offline and the rig's reaction times may be and still agree. The builder's default, not a decision of the PI's.",
+            "minimum": 0.0,
+            "title": "Disagree S",
+            "type": "number"
+          },
+          "floor_s": {
+            "default": 0.08,
+            "description": "Reaction times under this, in seconds, are counted in share_below_floor. The builder's default, not a decision of the PI's.",
+            "minimum": 0.0,
+            "title": "Floor S",
+            "type": "number"
+          },
+          "go_code": {
+            "description": "The go's event code, from which a reaction time runs. Required: the task declares it (wl-xcon's GO_CUE is 4139).",
+            "minimum": 0,
+            "title": "Go Code",
+            "type": "integer"
+          },
+          "labels": {
+            "default": [
+              "saccade"
+            ],
+            "description": "The detection labels that may be an answer. The builder's default, not a decision of the PI's.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "max_rt_s": {
+            "default": 1.0,
+            "description": "The window after the go, in seconds, in which an answer is looked for. The builder's default, not a decision of the PI's.",
+            "exclusiveMinimum": 0.0,
+            "title": "Max Rt S",
+            "type": "number"
+          },
+          "min_amplitude_deg": {
+            "default": 1.0,
+            "description": "The smallest detection, in degrees, that may be an answer; smaller ones are passed over. The builder's default, not a decision of the PI's.",
+            "minimum": 0.0,
+            "title": "Min Amplitude Deg",
+            "type": "number"
+          },
+          "outcomes": {
+            "default": [
+              "correct"
+            ],
+            "description": "The outcomes of the trials considered. The builder's default, not a decision of the PI's.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Outcomes",
+            "type": "array"
+          },
+          "rig_onset_code": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The event code the rig strobes at the saccade's onset as it scored it (wl-xcon's SACCADE_ONSET is 4098); none, and nothing is compared with the rig. The builder's default, not a decision of the PI's.",
+            "title": "Rig Onset Code"
+          },
+          "slope_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The trial column of numbers (the set size) the slope is over; none, and there is no slope. The builder's default, not a decision of the PI's.",
+            "title": "Slope By"
+          },
+          "slope_where": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The trials the slope is over: each column's value, as text, equal to the one given. The builder's default, not a decision of the PI's.",
+            "title": "Slope Where",
+            "type": "object"
+          },
+          "trace": {
+            "default": "conjunction",
+            "description": "The trace the detector ran on: left, right or conjunction (both eyes together). The builder's default, not a decision of the PI's.",
+            "title": "Trace",
+            "type": "string"
+          }
+        },
+        "required": [
+          "go_code"
+        ],
+        "title": "Settings",
+        "type": "object"
+      },
+      "version": 1
     }
   ],
   "schema": "wl-xeval/blocks/1"

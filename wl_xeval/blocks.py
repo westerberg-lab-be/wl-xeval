@@ -184,7 +184,8 @@ def catalogue(registry: Mapping[str, type[Block]] | None = None) -> dict:
 # The registry, filled here, after every name a block module imports from this one is defined.
 from wl_xeval.behavior_summary import BehaviorSummary  # noqa: E402
 from wl_xeval.outcome_grid import OutcomeGrid  # noqa: E402
+from wl_xeval.reaction_times import ReactionTimes  # noqa: E402
 
 #: name -> block class. Adding a block is a module and one entry here.
 BLOCKS: Mapping[str, type[Block]] = types.MappingProxyType(
-    {block.name: block for block in (BehaviorSummary, OutcomeGrid)})
+    {block.name: block for block in (BehaviorSummary, OutcomeGrid, ReactionTimes)})

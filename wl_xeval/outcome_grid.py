@@ -37,14 +37,14 @@ if TYPE_CHECKING:
     from wl_xeval.past import Past
     from wl_xeval.session import TaskSlice
 
-__all__ = ["OutcomeGrid"]
+__all__ = ["OutcomeGrid", "whole_numbers", "key_part", "object_column"]
 
 #: A cell darker than this (relative luminance, 0 to 1) holds its text in paper, else in ink: a
 #: reading choice, not a measurement.
 _DARK = 0.4
 
 
-def _whole_numbers(column: np.ndarray) -> bool:
+def whole_numbers(column: np.ndarray) -> bool:
     """Whether `column` holds numbers that are all whole where present: a column of whole numbers
     that a missing value made floats."""
     if column.dtype.kind != "f":
@@ -53,7 +53,8 @@ def _whole_numbers(column: np.ndarray) -> bool:
     return bool(np.all(present == np.round(present)))
 
 
-def _key_part(value: object, whole: bool) -> object:
+def key_part(value: object, whole: bool) -> object:
+    """A key's part as written: plain, and whole when its column is of whole numbers (`whole`)."""
     value = plain(value)
     return int(value) if whole and isinstance(value, float) else value
 
@@ -83,24 +84,24 @@ class OutcomeGrid:
     def run(self, task: TaskSlice, settings: BaseModel, past: Past) -> BlockResult:
         trials = task.trials
         kept, notes = present_columns(trials, settings.by)
-        whole = {name: _whole_numbers(trials[name]) for name in kept}
+        whole = {name: whole_numbers(trials[name]) for name in kept}
         outcomes = np.asarray(trials["outcome"], dtype=object)
         order = outcome_order(outcomes)
         cells = []
         for key, rows in trials.groups(kept):
             ended = np.asarray(rows["outcome"], dtype=object)
             answered, correct = counts(ended, settings.correct, settings.answered)
-            cells.append({**{name: _key_part(part, whole[name]) for name, part in zip(kept, key, strict=True)},
+            cells.append({**{name: key_part(part, whole[name]) for name, part in zip(kept, key, strict=True)},
                           "n": len(rows), **{f"n_{outcome}": int((ended == outcome).sum()) for outcome in order},
                           "n_answered": answered, "percent_correct": fraction(correct, answered)})
         columns = (*kept, "n", *(f"n_{outcome}" for outcome in order), "n_answered", "percent_correct")
-        table = Table({name: _object_column([cell[name] for cell in cells]) if name in kept else
+        table = Table({name: object_column([cell[name] for cell in cells]) if name in kept else
                        [cell[name] for cell in cells] for name in columns})
         return BlockResult(metrics={"n_trials": len(trials), "n_cells": len(cells)}, tables={"cells": table},
                            figures=(_grid(cells, kept),), notes=notes)
 
 
-def _object_column(values: list) -> np.ndarray:
+def object_column(values: list) -> np.ndarray:
     """A key column as it is: whole numbers stay whole and a missing value None."""
     column = np.empty(len(values), dtype=object)
     for row, value in enumerate(values):

@@ -63,8 +63,10 @@ PACKAGE = "wl_xeval"
 #: See `mutate.mutate`'s docstring; these values are the ones the workflow used
 #: when the list lived in YAML.
 RETURNS: dict[str, str] = {
-    # Empty at T0: `wl_xeval/` holds only `__init__.py`. Each module is added here, or to EXEMPT
-    # with a reason, in the task that creates it; `undeclared()` fails the gate until it is.
+    # Each module is added here, or to EXEMPT with a reason, in the task that creates it;
+    # `undeclared()` fails the gate until it is.
+    # T1: `library_keys` returns the library's keys; none fails exactly the citation test.
+    "library": "[]",
 }
 
 #: Modules with nothing to neuter, and why. An entry here is a claim someone made,

@@ -4,30 +4,46 @@ Rewritten in place at the end of every session; what moved is in `git log`.
 
 ## Where the build is (2026-12-06)
 
-**T0 of the plan is done: the repository exists and holds its skeleton.** The package `wl_xeval`
-imports and holds only `__version__ = "0.0.1"`. Created public under westerberg-lab-be on the PI's
-"Yes, create it" (2026-12-06) and registered in wl-orchestrator as `wl-xeval`, `scaffolded`.
+**T0 and T1 of the plan are done.** T0 (on `main`): the repository and its skeleton, created
+public under westerberg-lab-be on the PI's "Yes, create it" (2026-12-06) and registered in
+wl-orchestrator as `wl-xeval`, `scaffolded`. T1 (on `build-1`): the asks of the neighboring
+repositories, and `wl_xeval/library.py`'s first function, `library_keys`.
 
 - **The design** (approved by the PI, 2026-12-06):
   `docs/superpowers/specs/2026-12-06-base-analyses-design.md`.
 - **The plan**: `docs/superpowers/plans/2026-12-06-wl-xeval.md`, executed subagent-driven, one
   builder a task and one review for the whole build. Both moved here from wl-xcon's
   `base-analyses` branch at T0.
-- **The tests**: `tests/test_skeleton.py` (the package imports, the license is wl-xcon's, no
-  retired navy or color word, the manifest names this package) and `tests/test_backlog.py`
-  (wl-xcon's, with `XE-` IDs). `tests/conftest.py` finds the wl-preproc, wl-xtasks and wl-xcon
-  checkouts and gives every later task `preproc_root`, `xtasks_root` and `library_path`.
+- **The asks, sent 2026-12-06** (written here; the build's controller relays them to each
+  repository's session, which reads the file):
+  - `docs/pending-wl-preproc-amendments.md`: P1 a published NWB reader, P2 test files, P3 the
+    behaviour job, P4 the neural data (phase 2), P5 three questions. Read against wl-preproc
+    `aa743b5`.
+  - `docs/pending-wl-works-amendments.md`: W1 the trigger, W2 a session report page, W3 a
+    history page, W4 flags, W5 the evidence/conclusion seam, W6 the name (`wl-bhveval` is
+    `wl-xeval`). Read against wl.works `0889a321`.
+  - `docs/pending-wl-xtasks-amendments.md`: X1 `tasks/<task name>/analysis.toml` with a CI check,
+    X2 the pop-out's declaration after the PI approves it (T13). Read against wl-xtasks `3de82c2`
+    and its `paradigms` branch `3fb594e`.
+  - No answer has come back yet. `ReaderUnpublished` (T2) names P1.
+- **The tests**: `tests/test_skeleton.py`, `tests/test_backlog.py` (wl-xcon's, with `XE-` IDs),
+  and `tests/test_docs.py` (every `[@key]` in the docs' prose resolves to wl-xcon's library, read
+  by wl-xcon's prose-only scan; each ask file names its asks in order, each with **Why** and
+  **Status**). `tests/conftest.py` finds the wl-preproc, wl-xtasks and wl-xcon checkouts and gives
+  every later task `preproc_root`, `xtasks_root` and `library_path`.
 - **CI** (`.github/workflows/ci.yml`): pytest on 3.11 and 3.13 with all three checkouts required,
-  the mutation gate on changed modules each push, the full sweep nightly.
-  `.github/workflows/manifest.yml` runs `wl-check` at wl-manifest's pinned commit.
+  the mutation gate on changed modules each push, the full sweep nightly. `library` is in
+  `tools/mutation_gate.py`'s `RETURNS`. `.github/workflows/manifest.yml` runs `wl-check` at
+  wl-manifest's pinned commit.
 - **`wl.yaml` publishes nothing yet**: `wl-check` fails a `publishes` entry whose `at` is missing,
   so each is added with the task that creates its file (T4, T14; the list is in `wl.yaml`).
 
 ## What is next
 
-T1 (the asks of wl-preproc, wl.works and wl-xtasks), then T2 onward, all on the branch `build-1`.
-`main` moves only on the PI's merge, by name, after the whole-build review and clean CI.
+T2 onward, all on the branch `build-1`. `main` moves only on the PI's merge, by name, after the
+whole-build review and clean CI.
 
 ## Open with the PI
 
-Nothing from T0. The plan's "STOP points for the PI" section lists where the build stops for him.
+Nothing from T0 or T1. The plan's "STOP points for the PI" section lists where the build stops for
+him.

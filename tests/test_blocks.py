@@ -152,7 +152,8 @@ def test_settings_models_forbid_unknown_keys_in_the_test_blocks():
 
 
 #: The settings each grouping block needs beyond its defaults.
-_BASE = {"reaction_times": {"go_code": sim.GO_CODE}}
+_BASE = {"reaction_times": {"go_code": sim.GO_CODE},
+         "eye_dynamics": {"epochs": {"after_go": {"align_code": sim.GO_CODE, "start_s": 0.0, "stop_s": 0.5}}}}
 
 
 def _keyed_slice():
@@ -183,7 +184,7 @@ def test_every_grouping_block_takes_a_setting_by_its_own_name():
     """The coordinator's ruling (2026-12-06): a `by` key may be a task setting's own name, resolved
     to its `setting_<name>` column by the shared key helper, in every block that groups."""
     grouping = _grouping_blocks()
-    assert {"behavior_summary", "outcome_grid", "reaction_times"} <= set(grouping)
+    assert {"behavior_summary", "eye_dynamics", "outcome_grid", "reaction_times"} <= set(grouping)
     for name, block in grouping.items():
         by_name, by_column = _keyed_run(block, ("odd_color",)), _keyed_run(block, ("setting_odd_color",))
         assert _tables(by_name) == _tables(by_column), name

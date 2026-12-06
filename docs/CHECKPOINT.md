@@ -4,7 +4,7 @@ Rewritten in place at the end of every session; what moved is in `git log`.
 
 ## Where the build is (2026-12-06)
 
-**T0 to T10 of the plan are done, with wl-xonline's XE2 and XE3.** T0 (on `main`): the repository and its skeleton, created
+**T0 to T11 of the plan are done, with wl-xonline's XE2 and XE3.** T0 (on `main`): the repository and its skeleton, created
 public under westerberg-lab-be on the PI's "Yes, create it" (2026-12-06) and registered in
 wl-orchestrator as `wl-xeval`, `scaffolded`. T1 (on `build-1`): the asks of the neighboring
 repositories, and `wl_xeval/library.py`'s first function, `library_keys`. T2 (on `build-1`): the
@@ -13,7 +13,7 @@ declaration. T4 (on `build-1`): the blocks, the report tree, the runner and `wlx
 T6: expectations, flags and the animal's past, wired into the run. T7: the first block,
 `behavior_summary`; then XE2 (the trials' array columns) and XE3 (the block `outcome_grid`). T8:
 the block `reaction_times`. Then the coordinator's ruling that a grouping key may name a task setting,
-and T9: the block `staircase`. T10: the block `session_stats`.
+and T9: the block `staircase`. T10: the block `session_stats`. T11: the block `eye_dynamics`.
 
 - **The design** (approved by the PI, 2026-12-06):
   `docs/superpowers/specs/2026-12-06-base-analyses-design.md`.
@@ -88,7 +88,7 @@ and T9: the block `staircase`. T10: the block `session_stats`.
   alone: the PI's rule compares it within one brain area (per insertion, wl-preproc's P5), which
   the past carries only from phase 2. wl.works re-runs a file's history oldest first because flags read earlier
   reports (its W1).
-- **The blocks (T7, XE3, T8, T9 and T10)**: `wl_xeval/behavior_summary.py` (percent correct over the answered
+- **The blocks (T7, XE3, T8, T9, T10 and T11)**: `wl_xeval/behavior_summary.py` (percent correct over the answered
   trials and the last 50 answered, the share of each way of not answering, correct rejections, by
   group and over the session; `answered` and `correct` defaults from wl-xcon's outcome families) and
   `wl_xeval/outcome_grid.py` (outcomes and percent correct in each cell of condition by target place,
@@ -104,7 +104,12 @@ and T9: the block `staircase`. T10: the block `session_stats`.
   `wl_xeval/session_stats.py` (trials, runs, run time and span, the rewarded trials and the fluid
   commanded, not delivered, the PI's rule of 2026-10-18, totalled as wl-xcon totals it, manual
   rewards included, with the trials' and the manual split beside it; the rate; a person's acts on a setting and
-  pauses, as wl-preproc counts them; trials and rewards in bins over time). For it, the rig record's
+  pauses, as wl-preproc counts them; trials and rewards in bins over time), and `wl_xeval/eye_dynamics.py`
+  (wl-preproc's microsaccade detections counted, never recomputed, in a task's declared epochs, a trial without
+  the epoch's code or with the eye not seen through it left out and counted; their rate and median size by group
+  and epoch; the pupil in each epoch, its baseline and each eye's own change from it, from samples the validity
+  mask left alone; blinks per second of the task's runs; the main sequence and the pupil over time. The pupil is
+  not one of its `needs`: a file without one leaves only the pupil's numbers missing, with a note). For it, the rig record's
   controls and changes now name their session `run_number`, and each change its `kind` and act id
   `change`; a record without the file is an empty table, and None says a source has no such record.
   **A grouping key may be a task setting's own name** (the coordinator's ruling, built before T9):
@@ -126,7 +131,7 @@ and T9: the block `staircase`. T10: the block `session_stats`.
 
 ## What is next
 
-T11 onward, all on the branch `build-1`: the block `eye_dynamics`. wl-xonline's T5 waited on
+T12 onward, all on the branch `build-1`: the block `history`, and `wlxe rerun`. wl-xonline's T5 waited on
 XE2 and XE3, now built here (`build-1`, unpushed until the controller pushes it). Figures show
 plain labels (`figures.label`), and groups sort naturally (`table.natural`). Run the suite locally against a checkout of
 wl-preproc's pin (`docs/pitfalls.md` P5). `main` moves only on the PI's merge, by name, after the
@@ -134,5 +139,5 @@ whole-build review and clean CI.
 
 ## Open with the PI
 
-Nothing from T0 to T10. The plan's "STOP points for the PI" section lists where the build stops for
+Nothing from T0 to T11. The plan's "STOP points for the PI" section lists where the build stops for
 him.

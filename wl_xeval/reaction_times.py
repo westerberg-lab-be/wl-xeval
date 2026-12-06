@@ -56,7 +56,7 @@ if TYPE_CHECKING:
     from wl_xeval.past import Past
     from wl_xeval.session import TaskSlice
 
-__all__ = ["ReactionTimes", "DISAGREEMENTS", "MISSING", "UNSEEN", "PERCENTILES", "PERCENTILE_METHOD",
+__all__ = ["ReactionTimes", "DISAGREEMENTS", "MISSING", "UNSEEN", "TRACE_EYES", "PERCENTILES", "PERCENTILE_METHOD",
            "offline_rt", "first_at_or_after", "slope"]
 
 #: How the offline and the rig's reaction times compare, on a trial where they are compared.
@@ -69,7 +69,7 @@ MISSING = ("no_go", "eye_lost", "no_saccade")
 #: a stretch under any of them leaves where the eye was not known.
 UNSEEN = ("blink", "invalid", "lost")
 #: The eyes each trace reads; a trace not named here (the both-eyes `conjunction`) reads both.
-_TRACE_EYES = {"left": ("left",), "right": ("right",)}
+TRACE_EYES = {"left": ("left",), "right": ("right",)}
 #: The percentiles of `by_group`, and numpy's method for them, its default, named.
 PERCENTILES = (10, 25, 50, 75, 90)
 PERCENTILE_METHOD = "linear"
@@ -251,7 +251,7 @@ def _unseen(task: TaskSlice, trace: str, go: np.ndarray) -> np.ndarray:
     reads."""
     validity = task.session.eye.validity
     out = np.zeros(len(go), dtype=bool)
-    for eye in _TRACE_EYES.get(trace, ("left", "right")):
+    for eye in TRACE_EYES.get(trace, ("left", "right")):
         if eye not in validity:
             continue
         table = validity[eye]

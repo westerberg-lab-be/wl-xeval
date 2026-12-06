@@ -143,6 +143,181 @@
     },
     {
       "metrics": {
+        "blink_rate_hz": {
+          "count": null,
+          "description": "The validity mask's blinks per second of the task's runs.",
+          "flaggable": true,
+          "unit": "Hz"
+        },
+        "microsaccade_amplitude_deg": {
+          "count": "n_microsaccades",
+          "description": "The median size of the microsaccades counted in the first epoch.",
+          "flaggable": true,
+          "unit": "deg"
+        },
+        "microsaccade_rate_hz": {
+          "count": "n_epoch_trials",
+          "description": "Microsaccades per second in the first epoch, over its measured trials (those with its code, the eye seen throughout).",
+          "flaggable": true,
+          "unit": "Hz"
+        },
+        "n_baseline_trials": {
+          "count": null,
+          "description": "The trials with a pupil in the baseline epoch.",
+          "flaggable": false,
+          "unit": "trials"
+        },
+        "n_change_trials": {
+          "count": null,
+          "description": "The trials with a pupil change.",
+          "flaggable": false,
+          "unit": "trials"
+        },
+        "n_epoch_trials": {
+          "count": null,
+          "description": "The trials measured in the first epoch.",
+          "flaggable": false,
+          "unit": "trials"
+        },
+        "n_microsaccades": {
+          "count": null,
+          "description": "The microsaccades counted in the first epoch.",
+          "flaggable": false,
+          "unit": "microsaccades"
+        },
+        "pupil_baseline": {
+          "count": "n_baseline_trials",
+          "description": "The median over trials of the pupil in the baseline epoch (pupil_baseline), in the file's unit.",
+          "flaggable": true,
+          "unit": "the file's pupil unit"
+        },
+        "pupil_change": {
+          "count": "n_change_trials",
+          "description": "The median over trials of the pupil in the first epoch after the baseline's, less the baseline.",
+          "flaggable": true,
+          "unit": "the file's pupil unit"
+        }
+      },
+      "name": "eye_dynamics",
+      "needs": [
+        "events",
+        "eye_events",
+        "trials"
+      ],
+      "settings": {
+        "$defs": {
+          "Epoch": {
+            "additionalProperties": false,
+            "description": "A window around each trial's first `align_code`: from `start_s` to `stop_s` seconds after\nit (either may be negative), start included and stop not.",
+            "properties": {
+              "align_code": {
+                "description": "The event code the epoch is aligned to; a trial without it is left out of the epoch and counted.",
+                "minimum": 0,
+                "title": "Align Code",
+                "type": "integer"
+              },
+              "start_s": {
+                "description": "The epoch's start, in seconds from the code.",
+                "title": "Start S",
+                "type": "number"
+              },
+              "stop_s": {
+                "description": "The epoch's end, in seconds from the code, after its start.",
+                "title": "Stop S",
+                "type": "number"
+              }
+            },
+            "required": [
+              "align_code",
+              "start_s",
+              "stop_s"
+            ],
+            "title": "Epoch",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "by": {
+            "default": [
+              "trial_kind",
+              "outcome"
+            ],
+            "description": "The keys the groups are made by, each a trial column or a task setting by its own name; none, and every trial is one group. The builder's default, not a decision of the PI's.",
+            "items": {
+              "type": "string"
+            },
+            "title": "By",
+            "type": "array"
+          },
+          "detector": {
+            "default": "engbert_kliegl",
+            "description": "The offline detector whose microsaccades are read: Engbert-Kliegl, which wl-xcon's online detection mirrors (its decision EYE-19, on [@engbert2003microsaccades]). The builder's default, not a decision of the PI's.",
+            "title": "Detector",
+            "type": "string"
+          },
+          "epochs": {
+            "additionalProperties": {
+              "$ref": "#/$defs/Epoch"
+            },
+            "description": "The epochs, by name, in order; the metrics read the first. Required: the task declares them (an align code and the window around it). Each name keeps the lab's name rule.",
+            "minProperties": 1,
+            "title": "Epochs",
+            "type": "object"
+          },
+          "micro_labels": {
+            "default": [
+              "microsaccade"
+            ],
+            "description": "The detection labels counted as microsaccades: wl-preproc's own label for them, read from its detections, never recomputed [@engbert2003microsaccades; @hafed2009neural]. The builder's default, not a decision of the PI's.",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Micro Labels",
+            "type": "array"
+          },
+          "pupil_baseline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The epoch whose pupil is each trial's baseline; the change is in the first other epoch, the epoch minus the baseline. None, and there is no baseline or change. The builder's default, not a decision of the PI's.",
+            "title": "Pupil Baseline"
+          },
+          "pupil_eye": {
+            "default": "both",
+            "description": "The eye whose pupil and blinks are read; both, and the two eyes' means are averaged. The builder's default, not a decision of the PI's.",
+            "enum": [
+              "both",
+              "left",
+              "right"
+            ],
+            "title": "Pupil Eye",
+            "type": "string"
+          },
+          "trace": {
+            "default": "conjunction",
+            "description": "The trace the detector ran on: left, right or conjunction (both eyes together). The builder's default, not a decision of the PI's.",
+            "title": "Trace",
+            "type": "string"
+          }
+        },
+        "required": [
+          "epochs"
+        ],
+        "title": "Settings",
+        "type": "object"
+      },
+      "version": 1
+    },
+    {
+      "metrics": {
         "n_cells": {
           "count": null,
           "description": "The cells holding at least one trial.",

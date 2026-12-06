@@ -136,6 +136,9 @@ RETURNS: dict[str, str] = {
     # T10: the session statistics. A neutered `run` returns no `BlockResult`, a neutered helper no
     # count, runs, rows, bins, note or figure; the block's tests read each.
     "session_stats": "[]",
+    # T11: eye dynamics. A neutered `run` returns no `BlockResult`, a neutered helper no stretches,
+    # overlaps, limits, means, rate or figure; the block's tests read each.
+    "eye_dynamics": "[]",
 }
 
 #: Modules with nothing to neuter, and why. An entry here is a claim someone made,

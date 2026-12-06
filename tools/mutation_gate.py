@@ -116,6 +116,11 @@ RETURNS: dict[str, str] = {
     # T5: the figures. A neutered `polish_problems` passes every figure, which the polish tests
     # fail; a neutered `new_figure` or `render_png` returns no figure or bytes.
     "figures": "[]",
+    # T6: the expectations, the flags and the past's reader. A neutered `evaluate` judges nothing and
+    # `watched` watches nothing, which the report tests fail; a neutered `flag`, `read_past` or
+    # `shown` returns no flag, past or text.
+    "expectations": "[]",
+    "flags": "[]",
 }
 
 #: Modules with nothing to neuter, and why. An entry here is a claim someone made,

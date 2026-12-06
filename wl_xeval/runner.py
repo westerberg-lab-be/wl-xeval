@@ -13,15 +13,19 @@ The plan's "The run". `run` analyzes every task the file records, or only `task`
 3. Figures are rendered to PNG (`figures.render_png`, imported when a figure is first drawn, so a
    command that draws nothing never loads matplotlib).
    A file over its bound (`report.BOUNDS`) fails its block, saying which bound, and is not written.
-4. Under the identifier's lock, each task's folder is replaced whole, and only its own, then the
+   Then the task's expectations are judged from its blocks' numbers (`expectations.evaluate`), and
+   each watched metric is compared with the animal's past (`flags.flag`, against `Past.values` of the
+   same block version, before this session). A demo is compared with nothing, as is a session with
+   no date; each report a comparison read is listed as an input (`past_report`).
+4. Under the identifier's lock, the manifest is merged and held to its bound first, so a manifest
+   over it writes nothing; then each task's folder is replaced whole, and only its own, and the
    manifest is rewritten with those tasks' rows merged over the rows it held: a run of task A never
    drops task B's report.
 
-**Expectations and flags are T6's** (`wl_xeval/expectations.py`, `wl_xeval/flags.py`, and
-`past.read_past`, the plan's Task 6, which wires them in here). Until then a declaration that holds
-an expectation or watches a metric is refused by `Unwired`, never reported with its expectations
-silently dropped, and the animal's past is read by a `read_past` the caller passes; without one,
-the import of T6's raises.
+The animal's past is read once a task, by `past.read_past` unless the caller passes its own
+`read_past`, and handed both to the blocks and to the flags. A watched metric of a neural block
+(`flags.NEURAL_NEEDS`) is refused by `Unwired` before any block runs: the PI's rule compares it only
+within one brain area, which the past carries no record of until phase 2 (`flags.py` says why).
 """
 
 from __future__ import annotations
@@ -37,15 +41,19 @@ from pydantic import BaseModel, ValidationError
 
 from wl_xeval import __version__, blocks
 from wl_xeval.blocks import Block, Figure, Skip, result_problems
-from wl_xeval.declaration import DeclarationError, declaration_path, load
+from wl_xeval.declaration import Declaration, DeclarationError, declaration_path, load
+from wl_xeval.expectations import evaluate
+from wl_xeval.flags import NEURAL_NEEDS, flag, watched
 from wl_xeval.library import library_keys
-from wl_xeval.past import Past
-from wl_xeval.report import (NUMBERS, REPORT, BlockEntry, BlockNumbers, DeclarationRef, ExcludedRun, FigureEntry,
-                             Input, ReportManifest, ReportTooLarge, TaskEntry, TaskReport, WlXeval, bound_problem,
-                             dump, locked, merge_manifest, read_manifest, write_manifest, write_tree)
-from wl_xeval.session import SessionView, TaskSlice
+from wl_xeval.past import Past, read_past as _read_past
+from wl_xeval.report import (MANIFEST, NUMBERS, REPORT, BlockEntry, BlockNumbers, DeclarationRef, ExcludedRun,
+                             FigureEntry, FlagResult, Input, ReportManifest, ReportTooLarge, TaskEntry, TaskReport,
+                             WlXeval, bound_problem, dump, locked, merge_manifest, read_manifest, write_manifest,
+                             write_tree)
+from wl_xeval.session import Identity, SessionView, TaskSlice
 
-__all__ = ["Provenance", "Unwired", "NEED_REASONS", "unmet_needs", "run_block", "run"]
+__all__ = ["Provenance", "Unwired", "NEED_REASONS", "DEMO_NOTE", "UNDATED_NOTE", "PAST_NOTES", "unmet_needs",
+           "run_block", "run"]
 
 #: Why each need goes unmet, as a skipped block's reason says it.
 NEED_REASONS: Mapping[str, str] = {
@@ -161,10 +169,57 @@ def _render_default(figure) -> bytes:
     return render_png(figure)
 
 
-def _past_default(reports_root: Path, subject: str, task: str) -> Past:
-    from wl_xeval.past import read_past  # T6's; until it is written this raises
+#: The flag notes of a session compared with nothing.
+DEMO_NOTE = "a demo is compared with nothing"
+UNDATED_NOTE = "this session has no date, so no earlier session is compared with it"
+#: How many of the past's notes a task's row keeps, the rest counted: an engineering default, so a
+#: tree of unreadable reports cannot outgrow the manifest's bound.
+PAST_NOTES = 5
 
-    return read_past(reports_root, subject, task)
+
+def _neural_watch(declaration: Declaration, registry: Mapping[str, type[Block]], relative: str) -> None:
+    """Refuse a watched metric of a neural block (`flags.py`, "The comparison group")."""
+    for metric, _ in watched(declaration):
+        block = registry[metric.partition(".")[0]]
+        if block.needs & NEURAL_NEEDS:
+            raise Unwired(
+                f"{relative} watches {metric}, a neural metric, which is compared only with the same animal's "
+                "sessions in the same brain area (the PI, 2026-12-06); the past reports carry no area until the "
+                "neural blocks are built (the plan's phase 2, Task N1, waiting on wl-preproc's P4)")
+
+
+def _compare(declaration: Declaration, registry: Mapping[str, type[Block]], numbers: Mapping[str, BlockNumbers],
+             past: Past, identity: Identity) -> tuple[list[FlagResult], list[str], list[Input]]:
+    """Each watched metric against the past: the flags, the notes, and the past reports compared."""
+    watch = watched(declaration)
+    if not watch:
+        return [], [], []
+    if identity.demo:
+        return [], [DEMO_NOTE], []
+    if identity.session_datetime is None:
+        return [], [UNDATED_NOTE], []
+    flags, notes, compared = [], [], set()
+    for metric, settings in watch:
+        block, _, name = metric.partition(".")
+        value = numbers[block].metrics.get(name) if block in numbers else None
+        history = past.values(metric, registry[block].version, identity.session_datetime)
+        result = flag(metric, value, history, settings)
+        if isinstance(result, str):
+            notes.append(f"{metric}: {result}")
+        else:
+            flags.append(result)
+        if value is not None:
+            compared.update(identifier for identifier, _ in history[-settings.window:])
+    inputs = [session.report_input for session in past.sessions(identity.session_datetime)
+              if session.identifier in compared and session.report_input is not None]
+    return flags, notes, inputs
+
+
+def _past_notes(past: Past) -> list[str]:
+    kept = list(past.notes[:PAST_NOTES])
+    if len(past.notes) > PAST_NOTES:
+        kept.append(f"and {len(past.notes) - PAST_NOTES} more past reports could not be read")
+    return kept
 
 
 @dataclasses.dataclass
@@ -200,12 +255,11 @@ def _analyze(view: SessionView, slice_: TaskSlice, *, xtasks_root: Path, reports
     if len(slice_.trials) == 0:
         return _Task(row("no_trials", NEED_REASONS["trials"]), None, inputs)
     declaration = loaded.declaration
-    if declaration.expectations or declaration.flags.watch or any(
-            use.flags is not None and use.flags.watch for use in declaration.blocks):
-        raise Unwired(f"{relative} holds expectations or watched metrics, which T6 (wl_xeval/expectations.py, "
-                      "wl_xeval/flags.py) judges; not yet written")
+    _neural_watch(declaration, registry, relative)
 
     past = read_past(reports_root, view.identity.subject, name)
+    notes += _past_notes(past)
+    kept: dict[str, BlockNumbers] = {}
     files: dict[str, bytes] = {}
     entries: list[BlockEntry] = []
     for use in declaration.blocks:
@@ -229,15 +283,22 @@ def _analyze(view: SessionView, slice_: TaskSlice, *, xtasks_root: Path, reports
             entry = entry.model_copy(update={"status": "failed", "reason": _clip("; ".join(problems), REASON_CHARS),
                                              "figures": [], "numbers": None})
             block_files = {}
+        elif numbers is not None:
+            kept[entry.name] = numbers
         files.update(block_files)
         entries.append(entry)
+    catalogue = {f"{use.name}.{key}": metric for use in declaration.blocks
+                 for key, metric in registry[use.name].metrics.items()}
+    judged = evaluate(declaration.expectations, kept, {entry.name: entry for entry in entries}, catalogue)
+    flags, flag_notes, compared = _compare(declaration, registry, kept, past, view.identity)
     run_numbers = set(slice_.run_numbers)
     hashes = sorted({str(value) for number, value in zip(view.runs["run_number"], view.runs["task_hash"], strict=True)
                      if int(number) in run_numbers and value is not None})
     report = TaskReport(task=name, task_hashes=hashes, runs=sorted(run_numbers),
-                        declaration=DeclarationRef(path=relative, version=loaded.version), blocks=entries)
+                        declaration=DeclarationRef(path=relative, version=loaded.version), blocks=entries,
+                        expectations=judged, flags=flags, flag_notes=flag_notes)
     files[REPORT] = dump(report)
-    return _Task(row("analyzed", report=f"{name}/{REPORT}"), files, inputs)
+    return _Task(row("analyzed", report=f"{name}/{REPORT}"), files, inputs + compared)
 
 
 def _file_inputs(view: SessionView, source_path: Path | None) -> list[Input]:
@@ -277,7 +338,7 @@ def run(view: SessionView, *, xtasks_root: Path, reports_root: Path, library: Pa
         excluded += [ExcludedRun(run_number=item.run_number, task=name, reason=item.reason) for item in slice_.excluded]
         done.append(_analyze(view, slice_, xtasks_root=xtasks_root, reports_root=reports_root, keys=keys,
                              registry=registry, render=render or _render_default,
-                             read_past=read_past or _past_default, stamp=stamp))
+                             read_past=read_past or _read_past, stamp=stamp))
     problems = [problem for item in done for name_, data in (item.files or {}).items()
                 if (problem := bound_problem(f"{item.row.task}/{name_}", data))]
     if problems:
@@ -293,9 +354,12 @@ def run(view: SessionView, *, xtasks_root: Path, reports_root: Path, library: Pa
         wl_xtasks_commit=provenance.wl_xtasks_commit, created_at=created, tasks=[item.row for item in done],
         excluded=excluded, notes=[*view.notes, *view.task_notes()])
     with locked(reports_root, identity.subject, identity.identifier):
-        for item in done:
-            write_tree(reports_root, identity.subject, identity.identifier, item.files, task=item.row.task)
         merged = merge_manifest(read_manifest(reports_root, identity.subject, identity.identifier), manifest,
                                 set(chosen))
+        problem = bound_problem(MANIFEST, dump(merged))
+        if problem:
+            raise ReportTooLarge(problem)
+        for item in done:
+            write_tree(reports_root, identity.subject, identity.identifier, item.files, task=item.row.task)
         write_manifest(reports_root, identity.subject, identity.identifier, merged)
     return reports_root / identity.subject / identity.identifier

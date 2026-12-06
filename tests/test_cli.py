@@ -69,10 +69,26 @@ def test_task_option_runs_one_task(tmp_path, opened, monkeypatch):
     assert cli.main(_arguments(tmp_path, "--task", "nonesuch")) == 1
 
 
+def test_a_run_reads_the_animals_past_from_the_reports_tree(tmp_path, opened, monkeypatch):
+    monkeypatch.setattr(blocks, "BLOCKS", REGISTRY)
+    declare(tmp_path / "xtasks", "sim_task", "test_summary",
+            extra='\n[flags]\nmin_sessions = 1\nwatch = ["test_summary.percent_correct"]\n')
+    view, _ = opened
+    earlier = sim.synthetic_session([SimTrial("error")], session_datetime=view.identity.session_datetime.replace(day=1))
+    earlier = dataclasses.replace(earlier, identity=dataclasses.replace(earlier.identity, source="nwb"))
+    (tmp_path / "earlier.nwb").write_bytes(b"nwb")
+    monkeypatch.setattr(preproc, "open_nwb", lambda path: earlier if Path(path).name == "earlier.nwb" else view)
+    assert cli.main(["run", "--nwb", str(tmp_path / "earlier.nwb"), *_arguments(tmp_path)[3:]]) == 0
+    assert cli.main(_arguments(tmp_path)) == 0
+    folder = tmp_path / "reports" / "sim" / view.identity.identifier
+    written = report.TaskReport.model_validate_json((folder / "sim_task" / "report.json").read_bytes())
+    assert written.flag_notes == ["test_summary.percent_correct: flat history: every past value was 0"]
+
+
 def test_a_run_that_cannot_write_exits_1(tmp_path, opened, monkeypatch, capsys):
     monkeypatch.setattr(blocks, "BLOCKS", REGISTRY)
     declare(tmp_path / "xtasks", "sim_task", "test_summary")
-    # The past is T6's: until it is written, a run that would hand a block its past writes nothing.
+    monkeypatch.setitem(report.BOUNDS, "report.json", ("REPORT_MAX_BYTES", 10))
     assert cli.main(_arguments(tmp_path)) == 1
     assert "nothing could be written" in capsys.readouterr().err
     assert not (tmp_path / "reports").exists()

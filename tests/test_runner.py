@@ -1,6 +1,6 @@
 """The run: tasks found or not, blocks isolated, needs met or not, inputs recorded, each task's
 folder replaced alone, and files held to their bounds. Synthetic sessions and the test blocks of
-`_blocks.py`; the animal's past is passed in (T6 reads it)."""
+`_blocks.py`; the animal's past is passed in, or read from the tree the runs wrote."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from _blocks import PNG, REGISTRY, Crasher, Drawer, EyeNeeder, Skipper, Summary,
 
 from wl_xeval import figures, report, runner, sim
 from wl_xeval.blocks import BlockResult, Figure
-from wl_xeval.past import Past
+from wl_xeval.past import Past, PastSession
 from wl_xeval.report import BlockNumbers, ReportManifest, TaskReport
 from wl_xeval.sim import EyeTruth, SimTrial
 from wl_xeval.table import Table
@@ -190,7 +190,7 @@ def test_the_manifest_records_inputs_and_provenance(tmp_path):
 
 
 def test_with_a_library_the_citation_keys_are_checked(tmp_path, library_path):
-    extra = '\n[flags]\n'  # nothing watched: T6 judges what is
+    extra = '\n[flags]\n'  # flag settings, nothing watched
     declare(tmp_path / "xtasks", "sim_task", "test_summary", extra=extra)
     (row,) = _manifest(_run(_view(), tmp_path, library=library_path)).tasks
     assert (row.status, row.notes) == ("analyzed", [])
@@ -330,40 +330,148 @@ def test_a_report_over_its_bound_writes_nothing(tmp_path, monkeypatch):
     assert not (tmp_path / "reports").exists()
 
 
-def test_expectations_and_flags_wait_for_t6(tmp_path):
-    """T6 judges expectations and flags. Until it is written, a declaration holding either is refused
-    by `Unwired`, never reported with them dropped, and nothing is written."""
-    expectation = ('\n[[expectations]]\nid = "bar"\nmetric = "test_summary.percent_correct"\nat_least = 0.8\n'
-                   'basis = "engineering: a test"\n')
-    declare(tmp_path / "xtasks", "sim_task", "test_summary", extra=expectation)
-    with pytest.raises(runner.Unwired, match="T6"):
-        _run(_view(), tmp_path)
-    declare(tmp_path / "xtasks", "sim_task", "test_summary",
-            extra='[blocks.flags]\nwatch = ["test_summary.percent_correct"]\n')
-    with pytest.raises(runner.Unwired, match="T6"):
-        _run(_view(), tmp_path)
-    (tmp_path / "xtasks" / "tasks" / "sim_task" / "analysis.toml").write_text(
-        'format = 1\ntask = "sim_task"\ntitle = "t"\ndesigned_by = []\n'
-        '[flags]\nwatch = ["test_summary.percent_correct"]\n[[blocks]]\nname = "test_summary"\n')
-    with pytest.raises(runner.Unwired, match="T6"):
-        _run(_view(), tmp_path)
-    assert not (tmp_path / "reports").exists()
+EXPECT = ('\n[[expectations]]\nid = "bar"\nmetric = "test_summary.percent_correct"\nat_least = 0.6\n'
+          'basis = "pi 2026-12-06: a test bar"\n'
+          '\n[[expectations]]\nid = "enough"\nmetric = "test_summary.percent_correct"\nat_least = 0.5\nmin_n = 50\n'
+          'basis = "[@a; @b]"\nnote = "a note"\n'
+          '\n[[expectations]]\nid = "eye"\nmetric = "test_eye.n_saccades"\nat_least = 1\n'
+          'basis = "engineering: a test"\n')
 
 
-def test_the_past_is_read_for_each_task_and_handed_to_its_blocks(tmp_path):
-    declare(tmp_path / "xtasks", "sim_task", "test_summary")
+def test_expectations_are_judged_and_written_in_the_report(tmp_path):
+    declare(tmp_path / "xtasks", "sim_task", "test_summary", "test_eye", extra=EXPECT)
+    bar, enough, eye = _report(_run(_view(), tmp_path)).expectations
+    assert (bar.id, bar.result, bar.value, bar.n, bar.basis.kind, bar.basis.text) == (
+        "bar", "met", pytest.approx(2 / 3), 3, "pi_rule", "a test bar")
+    assert (enough.result, enough.reason, enough.basis.keys, enough.note) == (
+        "not_evaluable", "3 trials, needs 50", ["a", "b"], "a note")
+    assert (eye.result, eye.reason) == ("not_evaluable", "test_eye skipped: no eye data in this file")
+
+
+def test_an_expectation_on_a_block_whose_files_failed_is_not_evaluable(tmp_path, monkeypatch):
+    """A block failed by its files' bound after it ran is judged as failed, not from numbers the
+    report does not keep."""
+    declare(tmp_path / "xtasks", "sim_task", "test_summary", "test_eye", extra=EXPECT)
+    monkeypatch.setitem(report.BOUNDS, "numbers.json", ("NUMBERS_MAX_BYTES", 10))
+    bar, _, _ = _report(_run(_view(), tmp_path)).expectations
+    assert (bar.result, bar.value) == ("not_evaluable", None)
+    assert bar.reason.startswith("test_summary failed: test_summary/numbers.json is ")
+
+
+WATCHED = '\n[flags]\nmin_sessions = 2\nwatch = ["test_summary.percent_correct"]\n'
+
+
+def _past_of(*values):
+    """A past of earlier sessions holding `values` of `test_summary.percent_correct`, version 2."""
+    sessions = []
+    for day, value in enumerate(values):
+        when = NOW - dt.timedelta(days=30 - day)
+        manifest = ReportManifest(identifier=f"past{day}", subject="sim", session_id="s", session_datetime=when,
+                                  demo=False, source="sim", wl_xeval=report.WlXeval(version="0.0.1"), created_at=when)
+        numbers = BlockNumbers(block="test_summary", block_version=2, metrics={"percent_correct": value},
+                               units={"percent_correct": "fraction"})
+        task_report = TaskReport(task="sim_task", task_hashes=[], runs=[1], blocks=[],
+                                 declaration=report.DeclarationRef(path="tasks/sim_task/analysis.toml", version="v"))
+        sessions.append(PastSession(f"past{day}", when, manifest, task_report, {"test_summary": numbers}))
+    return Past(tuple(sessions))
+
+
+def test_watched_metrics_are_flagged_against_the_past_handed_to_the_blocks(tmp_path):
+    declare(tmp_path / "xtasks", "sim_task", "test_summary", extra=WATCHED)
     past = _Past()
-    _run(_view(), tmp_path, read_past=past)
-    assert past.asked == [(tmp_path / "reports", "sim", "sim_task")]
+    past.past = _past_of(0.1, 0.12, 0.08, 0.1)
+    folder = _run(_view(), tmp_path, read_past=past)
+    (flagged,) = _report(folder).flags
+    assert (flagged.metric, flagged.direction, flagged.n_past, flagged.compared) == (
+        "test_summary.percent_correct", "above", 4, ["past0", "past1", "past2", "past3"])
+    assert flagged.value == pytest.approx(2 / 3) and flagged.median == pytest.approx(0.1)
+    assert _report(folder).flag_notes == []
     ((_, _, given),) = Summary.calls
     assert given is past.past
+    # Sessions without a report on disk are compared, and none is listed as an input.
+    assert [item.role for item in _manifest(folder).inputs] == ["declaration"]
+    past.past = _past_of(0.1)
+    assert _report(_run(_view(), tmp_path, read_past=past)).flag_notes == [
+        "test_summary.percent_correct: 1 past session, needs 2"]
 
 
-def test_without_a_past_reader_the_run_refuses_until_t6_writes_one(tmp_path):
-    """`read_past` is T6's. Until it is written, a run that would hand a block its past raises."""
+def test_a_watched_metric_of_a_block_that_did_not_run_is_a_note(tmp_path, monkeypatch):
+    nothing = "test_summary.percent_correct: no value this session, so nothing is compared"
+    past = _Past()
+    past.past = _past_of(0.1, 0.12, 0.08, 0.1)
+    declare(tmp_path / "xtasks", "sim_task", "test_summary:online", extra=WATCHED)
+    assert _report(_run(_view(), tmp_path, read_past=past)).flag_notes == [nothing]
+    declare(tmp_path / "xtasks", "sim_task", "test_summary", "test_eye",
+            extra='\n[flags]\nmin_sessions = 2\nwatch = ["test_eye.n_saccades"]\n')
+    assert _report(_run(_view(), tmp_path, read_past=past)).flag_notes == [
+        "test_eye.n_saccades: no value this session, so nothing is compared"]
+    # A block whose files were refused ran, but its numbers are not the report's: nothing is compared.
+    declare(tmp_path / "xtasks", "sim_task", "test_summary", extra=WATCHED)
+    monkeypatch.setitem(report.BOUNDS, "numbers.json", ("NUMBERS_MAX_BYTES", 10))
+    assert _report(_run(_view(), tmp_path, read_past=past)).flag_notes == [nothing]
+
+
+def test_a_session_with_no_date_is_compared_with_nothing(tmp_path):
+    declare(tmp_path / "xtasks", "sim_task", "test_summary", extra=WATCHED)
+    view = _view()
+    undated = dataclasses.replace(view, identity=dataclasses.replace(view.identity, session_datetime=None))
+    past = _Past()
+    past.past = _past_of(0.1, 0.12, 0.08, 0.1)
+    reported = _report(_run(undated, tmp_path, read_past=past))
+    assert (reported.flags, reported.flag_notes) == (
+        [], ["this session has no date, so no earlier session is compared with it"])
+
+
+class _Neural(Summary):
+    name = "test_neural"
+    needs = frozenset({"trials", "units"})
+    calls: list = []
+
+
+def test_a_neural_metric_is_not_flagged_until_its_area_is_read(tmp_path):
+    """The PI's rule (2026-12-06): a neural metric is compared with the same animal in the same
+    brain area. The past carries no area until phase 2, so watching one raises before anything
+    runs or is written, never compares across areas."""
+    declare(tmp_path / "xtasks", "sim_task", "test_neural",
+            extra='\n[flags]\nwatch = ["test_neural.percent_correct"]\n')
+    with pytest.raises(runner.Unwired, match="same brain area"):
+        _run(_view(), tmp_path, registry=REGISTRY | {"test_neural": _Neural})
+    assert _Neural.calls == []
+    assert not (tmp_path / "reports").exists()
+    declare(tmp_path / "xtasks", "sim_task", "test_neural",
+            extra='\n[[expectations]]\nid = "n"\nmetric = "test_neural.n_trials"\nat_least = 1\n'
+                  'basis = "engineering: a test"\n')
+    (expectation,) = _report(_run(_view(), tmp_path, registry=REGISTRY | {"test_neural": _Neural})).expectations
+    assert expectation.reason.startswith("test_neural skipped: no units in this file")
+
+
+def test_without_a_past_reader_the_reports_tree_is_read(tmp_path):
     declare(tmp_path / "xtasks", "sim_task", "test_summary")
-    with pytest.raises(ImportError, match="read_past"):
-        _run(_view(), tmp_path, read_past=None)
+    earlier = sim.synthetic_session([SimTrial("correct")], session_datetime=NOW - dt.timedelta(days=1))
+    _run(earlier, tmp_path, read_past=None)
+    _run(_view(), tmp_path, read_past=None)
+    (_, (_, _, given)) = Summary.calls
+    assert [session.identifier for session in given.sessions()] == [earlier.identity.identifier]
+
+
+def test_the_past_s_notes_reach_the_row_counted_past_five(tmp_path):
+    declare(tmp_path / "xtasks", "sim_task", "test_summary")
+    past = _Past()
+    past.past = Past((), tuple(f"note {index}" for index in range(8)))
+    (row,) = _manifest(_run(_view(), tmp_path, read_past=past)).tasks
+    assert row.notes == ["no library was given, so the declaration's citation keys were not checked",
+                         *(f"note {index}" for index in range(5)), "and 3 more past reports could not be read"]
+    past.past = Past((), tuple(f"note {index}" for index in range(5)))
+    (row,) = _manifest(_run(_view(), tmp_path, read_past=past)).tasks
+    assert row.notes[1:] == [f"note {index}" for index in range(5)]
+
+
+def test_a_manifest_over_its_bound_writes_nothing(tmp_path, monkeypatch):
+    declare(tmp_path / "xtasks", "sim_task", "test_summary")
+    monkeypatch.setitem(report.BOUNDS, "manifest.json", ("MANIFEST_MAX_BYTES", 10))
+    with pytest.raises(report.ReportTooLarge, match="manifest.json is .* MANIFEST_MAX_BYTES"):
+        _run(_view(), tmp_path)
+    assert not (tmp_path / "reports" / "sim" / _view().identity.identifier).exists()
 
 
 class _Painter(Drawer):

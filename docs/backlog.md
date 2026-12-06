@@ -15,13 +15,15 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 
 **Finding one.** Grep the ID, a block, a repository (`wl-preproc`) or a file. The sections: brainstorms the PI asked to have later; features no plan covers yet; defects and review findings deliberately not fixed; debt; anything that needs the rig or other hardware; and asks of, or waits on, other repositories.
 
-**Next free ID: XE-003.**
+**Next free ID: XE-004.**
 
 ## Brainstorms queued for the PI
 
 ## Features not yet planned
 
 ## Deferred defects
+
+- **XE-003** `declaration.check` does not refuse an expectation's `min_n` on a metric with no count; the run judges it `not_evaluable`, saying so, every session. — 2026-12-06, [the plan's Task 6](superpowers/plans/2026-12-06-wl-xeval.md#task-6-expectations-flags-and-the-animals-past) — waits on: nothing
 
 ## Debt
 

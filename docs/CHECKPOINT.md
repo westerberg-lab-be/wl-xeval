@@ -67,7 +67,7 @@ declaration. T4 (on `build-1`): the blocks, the report tree, the runner and `wlx
   provisional). **Until T6** a declaration with expectations or watched metrics raises
   `runner.Unwired`, and `read_past` must be passed in.
 - **Figures (T5)**: `wl_xeval/figures.py`, the lab's colors by hex (pinned by a test, since
-  wl-style is private), `new_figure` (paper, ink, hairline spines, DejaVu Sans; the style lives in
+  wl-style is private), `new_figure` (paper, ink, hairline spines, Newsreader then DejaVu Serif; the style lives in
   the figure and its axes, never in matplotlib's global settings), `render_png` (the runner's
   default renderer), `polish_problems` (overlapping text, text off the canvas or cut by its axes,
   an empty axes that does not say `no_data`), `no_data` and `ecdf`. Every block's tests hold its

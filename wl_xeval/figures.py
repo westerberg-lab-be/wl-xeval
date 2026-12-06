@@ -4,9 +4,12 @@
 because wl-style is private): figures are drawn on paper in ink, with hairline rules, and their
 series take the lab's order with teal's on-paper step. The sizes follow wl-style's
 `07-figures/westerberg-lab.mplstyle` (7 pt ticks, 8 pt labels, 1.5 pt lines, top and right
-spines off, left and bottom offset outward by 4 pt). The font is DejaVu Sans, which matplotlib
-bundles, so no font is fetched (the plan's "Figures"); the lab's own figure font, Newsreader, is
-not installed on the hosts that run this.
+spines off, left and bottom offset outward by 4 pt). The font is the lab's figure serif,
+Newsreader, falling back to DejaVu Serif, which matplotlib bundles, where Newsreader is not
+installed with the regular and bold faces matplotlib can use (as on CI, and where only its
+variable file is installed, from which matplotlib reads one weight): no font is fetched, and no
+"font not found" warning is logged at every glyph lookup. Text is ink `#16202E`, the lab's body ink (the mplstyle's
+`161F2E` is wl-style's own discrepancy; docs/pitfalls.md P8).
 
 **The style lives in the figure, not in matplotlib's global settings.** matplotlib reads its
 settings when an artist is made, which is when a block calls `ax.plot` or `ax.legend`, long after
@@ -35,6 +38,7 @@ from itertools import combinations
 
 import matplotlib
 import numpy as np
+from matplotlib import font_manager
 from cycler import cycler
 from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import FigureCanvasAgg, RendererAgg
@@ -46,7 +50,7 @@ from matplotlib.text import Text
 from matplotlib.transforms import Bbox
 
 __all__ = ["NAVY", "MAGENTA", "TEAL", "TEAL_ON_PAPER", "PAPER", "INK", "QUIET", "HAIRLINE", "VIOLET", "SKY", "SLATE",
-           "SERIES", "SERIES_ON_PAPER", "DPI", "new_figure", "render_png", "polish_problems", "no_data", "ecdf"]
+           "SERIES", "SERIES_ON_PAPER", "FONTS", "DPI", "new_figure", "render_png", "polish_problems", "no_data", "ecdf"]
 
 NAVY = "#030711"
 MAGENTA = "#C9187B"
@@ -70,6 +74,23 @@ SERIES = (NAVY, MAGENTA, TEAL, VIOLET, SKY, SLATE)
 #: The series as drawn here: figures are on paper, so teal takes its on-paper step.
 SERIES_ON_PAPER = (NAVY, MAGENTA, TEAL_ON_PAPER, VIOLET, SKY, SLATE)
 
+#: The lab's figure font (wl-style's `07-figures/westerberg-lab.mplstyle`), then the serif matplotlib
+#: bundles, for hosts without Newsreader.
+FONTS = ("Newsreader", "DejaVu Serif")
+
+def _usable_fonts(faces) -> list[str]:
+    """`FONTS` that `faces` (matplotlib's `fontManager.ttflist`) hold in an upright regular and
+    an upright bold weight, in order, ending with DejaVu Serif, which matplotlib always bundles."""
+    weights: dict[str, set[int]] = {}
+    for face in faces:
+        if face.style == "normal":
+            weight = font_manager.weight_dict.get(face.weight, face.weight)
+            weights.setdefault(face.name, set()).add(int(weight))
+    usable = [name for name in FONTS[:-1] if any(300 <= weight <= 500 for weight in weights.get(name, ()))
+              and any(weight >= 600 for weight in weights.get(name, ()))]
+    return usable + [FONTS[-1]]
+
+
 #: Pixels per inch of the figure and its PNG. The report bound on a figure (2 MiB) was measured
 #: at this resolution (`docs/measurements/2026-12-06-report-sizes/`).
 DPI = 300
@@ -84,9 +105,11 @@ _NOT_STYLE = ("backend", "backend_fallback", "interactive", "toolbar", "timezone
 #: The lab's settings over matplotlib's own defaults, so a process's global settings cannot reach
 #: a figure drawn here.
 _RC = {key: value for key, value in matplotlib.rcParamsDefault.items() if not key.startswith(_NOT_STYLE)} | {
-    "font.family": ["DejaVu Sans"],
-    "font.sans-serif": ["DejaVu Sans"],
-    "mathtext.fontset": "dejavusans",
+    # Named, not "serif": a generic family is resolved from the settings when a glyph is looked
+    # up, and the lab's figures name their families whatever the process's settings say.
+    "font.family": _usable_fonts(font_manager.fontManager.ttflist),
+    "font.serif": _usable_fonts(font_manager.fontManager.ttflist),
+    "mathtext.fontset": "dejavuserif",
     "font.size": 7.0,
     "text.color": INK,
     "text.usetex": False,

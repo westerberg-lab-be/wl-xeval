@@ -7,7 +7,10 @@ cannot read it. `tests/test_skeleton.py` holds every module to them: no color wo
 from __future__ import annotations
 
 import io
+import logging
 import struct
+from pathlib import Path
+from types import SimpleNamespace
 
 import matplotlib
 import matplotlib.colors as mcolors
@@ -53,6 +56,38 @@ def _clean():
     return fig, ax
 
 
+def test_the_font_is_the_labs_serif_with_a_bundled_fallback():
+    assert figures.FONTS == ("Newsreader", "DejaVu Serif")
+    bundled = Path(matplotlib.get_data_path()) / "fonts" / "ttf" / "DejaVuSerif.ttf"
+    assert bundled.is_file()
+
+
+def _face(name, weight, style="normal"):
+    return SimpleNamespace(name=name, weight=weight, style=style)
+
+
+def test_newsreader_is_used_only_with_a_regular_and_a_bold_face():
+    serif = [_face("DejaVu Serif", 400), _face("DejaVu Serif", 700)]
+    assert figures._usable_fonts(serif) == ["DejaVu Serif"]
+    variable_only = [_face("Newsreader", 400), _face("Newsreader", 400, "italic")]
+    assert figures._usable_fonts(serif + variable_only) == ["DejaVu Serif"]
+    italic_bold = [_face("Newsreader", 400), _face("Newsreader", 700, "italic")]
+    assert figures._usable_fonts(serif + italic_bold) == ["DejaVu Serif"]
+    assert figures._usable_fonts(serif + [_face("Newsreader", 700)]) == ["DejaVu Serif"]
+    assert figures._usable_fonts(serif + [_face("Newsreader", "normal"), _face("Newsreader", "bold")]) == [
+        "Newsreader", "DejaVu Serif"]
+    assert figures._usable_fonts([_face("Newsreader", 300), _face("Newsreader", 600)]) == [
+        "Newsreader", "DejaVu Serif"]
+
+
+def test_drawing_logs_no_font_warning(caplog):
+    fig, _ = _clean()
+    with caplog.at_level(logging.WARNING, logger="matplotlib.font_manager"):
+        render_png(fig)
+        polish_problems(fig)
+    assert caplog.records == []
+
+
 def test_the_colors_are_the_labs():
     assert (NAVY, MAGENTA, TEAL, TEAL_ON_PAPER) == ("#030711", "#C9187B", "#12A5A1", "#0A6E6B")
     assert (PAPER, INK, QUIET, HAIRLINE) == ("#FAF8F3", "#16202E", "#55606F", "#8894A6")
@@ -85,7 +120,7 @@ def test_the_style_holds_whatever_the_global_settings_say():
     """Text and series added by a block take the lab's colors and font even when the process's
     own matplotlib settings say otherwise: the style lives in the figure, not in global state."""
     with matplotlib.rc_context({"text.color": "#FF0000", "axes.prop_cycle": matplotlib.cycler(color=["#00FF00"]),
-                                "font.family": "serif", "axes.edgecolor": "#0000FF", "legend.frameon": True,
+                                "font.family": "monospace", "axes.edgecolor": "#0000FF", "legend.frameon": True,
                                 "axes.facecolor": "#FFFF00", "xtick.labelcolor": "#FF00FF", "lines.linestyle": ":"}):
         fig = new_figure(3.5, 2.6)
         ax = fig.add_subplot()
@@ -97,7 +132,8 @@ def test_the_style_holds_whatever_the_global_settings_say():
         fig.canvas.draw()
     assert _hex(line.get_color()) == NAVY and line.get_linestyle() == "-"
     assert {_hex(note.get_color()), _hex(title.get_color()), _hex(legend.get_texts()[0].get_color())} == {INK}
-    assert note.get_fontfamily() == ["DejaVu Sans"] and not legend.get_frame_on()
+    assert note.get_fontfamily() == figures._RC["font.family"] and not legend.get_frame_on()
+    assert figures._RC["font.family"][-1] == "DejaVu Serif"
     assert _hex(ax.get_facecolor()) == PAPER and _hex(ax.spines["left"].get_edgecolor()) == HAIRLINE
     assert {_hex(label.get_color()) for label in twin.get_yticklabels()} == {INK}
 

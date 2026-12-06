@@ -62,3 +62,9 @@ the version T4 exported with), in a venv of its own, while the tests run on the 
 allowed (T5, 2026-12-06). Export locally with that version
 (`.venv/bin/python -c "import pydantic; print(pydantic.VERSION)"`); to move it, re-export with
 the new version and commit both in one commit.
+
+## P8. wl-style's matplotlib style writes a different ink
+
+wl-style's `07-figures/westerberg-lab.mplstyle` sets text to `161F2E`; the lab's stated body ink
+(BRAND.md §2, the PI's global instructions) is `#16202E`, and figures here use that: the mplstyle's
+value is wl-style's own discrepancy, not a second ink (T5, 2026-12-06).

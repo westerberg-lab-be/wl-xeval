@@ -15,6 +15,7 @@ from pathlib import Path
 
 import matplotlib.colors as mcolors
 import pytest
+from matplotlib.text import Text
 from pydantic import ValidationError
 
 from wl_xeval import blocks, preproc, runner, sim
@@ -203,6 +204,27 @@ def test_correct_and_answered_are_settings():
     assert (numbers["n_answered"], numbers["percent_correct"]) == (3, pytest.approx(1 / 3))
 
 
+def test_a_catch_is_an_array_without_a_target():
+    """A trial whose array names no target is a catch, however it ended: answered, it counts in
+    `n_catch` (XE-004). A catch is known by its outcome too, where the trials carry no array."""
+    catch = {"set_size": 6, "target_place": None}
+    shown = {"set_size": 6, "target_place": 2}
+    trials = [SimTrial("correct_reject", **catch), SimTrial("abort", **catch), SimTrial("wrong_target", **catch),
+              SimTrial("no_fixation", **catch), SimTrial("correct", **shown), SimTrial("abort", **shown),
+              SimTrial("false_alarm")]
+    numbers = _run(_slice(sim.synthetic_session(trials))).metrics
+    assert numbers["n_catch"] == 4 and numbers["percent_correct_reject"] == 0.25
+    # Unresolved places (all four columns null) are not a catch.
+    numbers = _run(_synthetic(["abort", "correct_reject"])).metrics
+    assert numbers["n_catch"] == 1 and numbers["percent_correct_reject"] == 1.0
+    # A view without the array columns knows a catch by its outcome alone.
+    task = _synthetic(["correct_reject", "abort"])
+    bare = Table({name: task.trials[name] for name in task.trials.columns
+                  if name not in ("set_size", "target_place")})
+    numbers = _run(dataclasses.replace(task, trials=bare)).metrics
+    assert numbers["n_catch"] == 1
+
+
 def test_catch_trials_give_the_correct_rejections():
     numbers = _run(_synthetic(["correct_reject"] * 3 + ["false_alarm", "catch_break", "correct", "no_fixation"])).metrics
     assert numbers["n_catch"] == 5 and numbers["percent_correct_reject"] == 0.6
@@ -274,6 +296,11 @@ def _fixture_slices():
     yield "every outcome, one group", _synthetic(list(XCON_FAMILIES))
 
 
+def shown_text(fig) -> list[str]:
+    """Every text a figure draws, once `polish_problems` has drawn it."""
+    return [text.get_text() for text in fig.findobj(Text) if text.get_visible() and text.get_text().strip()]
+
+
 def test_every_figure_is_polished(preproc_root):
     seen = 0
     for name, task in _fixture_slices():
@@ -282,6 +309,9 @@ def test_every_figure_is_polished(preproc_root):
         for figure in result.figures:
             assert figure.title and figure.alt, (name, figure.name)
             assert polish_problems(figure.figure) == [], (name, figure.name)
+            # No column, setting or outcome name is shown as written (the coordinator, 2026-12-06).
+            assert [text for text in shown_text(figure.figure) if "_" in text] == [], (name, figure.name)
+            assert "_" not in figure.title, (name, figure.name)
             seen += 1
     assert seen == 2 * (3 + len(FUZZ) + 4)
 
@@ -311,6 +341,7 @@ def test_the_outcome_bars_are_one_a_group_top_down_with_their_counts():
     trials = [SimTrial("correct", block_type="Easy")] * 2 + [SimTrial("abort", block_type="Hard")]
     ax = _bars(_slice(sim.synthetic_session(trials)))
     assert [label.get_text() for label in ax.get_yticklabels()] == ["Easy (n = 2)", "Hard (n = 1)"]
+    assert ax.get_title() == "Outcomes by block type" and ax.get_xlabel() == "Share of trials"
     bottom, top = ax.get_ylim()
     assert bottom > top, "the first group is drawn at the top"
     assert [label.get_text() for label in _bars(_synthetic(["correct"]), by=()).get_yticklabels()] == [
@@ -327,8 +358,9 @@ def test_correct_is_magenta_and_no_two_outcomes_look_alike():
     ax = _bars(_synthetic(list(XCON_FAMILIES)))
     legend = ax.get_legend()
     handles = dict(zip([text.get_text() for text in legend.get_texts()], legend.legend_handles, strict=True))
-    assert list(handles) == list(XCON_FAMILIES)
-    assert mcolors.to_hex(handles["correct"].get_facecolor()).upper() == MAGENTA
+    assert list(handles) == [outcome[0].upper() + outcome[1:].replace("_", " ") for outcome in XCON_FAMILIES]
+    assert "No fixation" in handles and "Correct reject" in handles
+    assert mcolors.to_hex(handles["Correct"].get_facecolor()).upper() == MAGENTA
     looks = {(mcolors.to_hex(handle.get_facecolor()), handle.get_hatch()) for handle in handles.values()}
     assert len(looks) == len(handles)
 

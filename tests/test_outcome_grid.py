@@ -12,6 +12,7 @@ from pathlib import Path
 import matplotlib.colors as mcolors
 import numpy as np
 import pytest
+from matplotlib.text import Text
 from pydantic import ValidationError
 
 from wl_xeval import behavior_summary, blocks, declaration, preproc, runner, sim
@@ -198,6 +199,9 @@ def test_every_figure_is_polished(preproc_root):
             (figure,) = result.figures
             assert figure.name == "grid" and figure.title and figure.alt
             assert polish_problems(figure.figure) == [], (task.session.identity.identifier, these)
+            shown = [text.get_text() for text in figure.figure.findobj(Text) if text.get_visible()]
+            assert [text for text in shown if "_" in text] == [], (task.session.identity.identifier, these)
+            assert "_" not in figure.title
             seen += 1
     assert seen == 5 * (len(FUZZ) + 7)
 
@@ -207,7 +211,9 @@ def test_the_grid_puts_conditions_down_and_places_across():
     ax = result.figures[0].figure.get_axes()[0]
     assert [label.get_text() for label in ax.get_yticklabels()] == ["alone", "crowd"]
     assert [label.get_text() for label in ax.get_xticklabels()] == ["0", "1", "2", "none"]
-    assert (ax.get_xlabel(), ax.get_ylabel()) == ("target_place", "condition")
+    assert (ax.get_xlabel(), ax.get_ylabel()) == ("Target position", "Condition")
+    assert ax.get_title() == "Correct by condition and target position"
+    assert _run(_popout()).figures[0].title == "Outcomes by condition and target position"
     (image,) = ax.images
     shown = np.ma.getdata(image.get_array())
     masked = np.ma.getmaskarray(image.get_array())
@@ -224,6 +230,14 @@ def test_the_numbers_are_strict_json(preproc_root):
     _, numbers, _ = runner.run_block(OutcomeGrid, _slice(_read(REFERENCE_MAC)), {}, Past.empty())
     text = dump(numbers).decode()
     assert "NaN" not in text and json.loads(text)["tables"]["cells"][1]["target_place"] is None
+
+
+def test_cells_sort_naturally():
+    trials = [_trial("correct", f"name {k}", 0) for k in (10, 2, 1)]
+    rows = _run(_slice(sim.synthetic_session(trials))).tables["cells"].rows()
+    assert [row["condition"] for row in rows] == ["name 1", "name 2", "name 10"]
+    ax = _run(_slice(sim.synthetic_session(trials)), by=("block_type", "condition")).figures[0].figure.get_axes()[0]
+    assert [text.get_text() for text in ax.get_xticklabels()] == ["name 1", "name 2", "name 10"]
 
 
 def test_a_key_of_fractions_stays_fractions():
@@ -250,7 +264,7 @@ def test_long_column_names_are_turned_upright():
 def test_text_reads_on_its_cell_and_empty_cells_are_paper():
     figure = _run(_popout()).figures[0].figure
     ax, bar = figure.get_axes()
-    assert bar.get_ylabel() == "fraction correct"
+    assert bar.get_ylabel() == "Fraction correct"
     color = {text.get_text(): mcolors.to_hex(text.get_color()).upper() for text in ax.texts}
     assert color["1.00\nn = 1"] == PAPER and color["0.00\nn = 2"] == INK and color["n = 1"] == INK
     assert mcolors.to_hex(ax.images[0].get_cmap().get_bad()).upper() == PAPER

@@ -108,8 +108,8 @@ T6: expectations, flags and the animal's past, wired into the run. T7: the first
 ## What is next
 
 T8 onward, all on the branch `build-1`: the block `reaction_times`. wl-xonline's T5 waited on
-XE2 and XE3, now built here (`build-1`, unpushed until the controller pushes it); XE-004 (a catch
-known by its array) is open. Run the suite locally against a checkout of
+XE2 and XE3, now built here (`build-1`, unpushed until the controller pushes it). Figures show
+plain labels (`figures.label`), and groups sort naturally (`table.natural`). Run the suite locally against a checkout of
 wl-preproc's pin (`docs/pitfalls.md` P5). `main` moves only on the PI's merge, by name, after the
 whole-build review and clean CI.
 

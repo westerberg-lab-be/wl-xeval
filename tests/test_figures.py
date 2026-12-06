@@ -308,3 +308,20 @@ def test_render_png_draws_what_the_style_says():
     fig, _ = _clean()
     image = matplotlib.image.imread(io.BytesIO(render_png(fig)), format="png")
     assert _hex(image[0, 0, :3]) == PAPER
+
+
+def test_a_column_is_shown_by_its_plain_label():
+    """The coordinator's ruling (2026-12-06): no figure shows a column or setting name."""
+    assert figures.label("target_place") == "Target position"
+    assert figures.label("set_size") == "Set size"
+    assert figures.label("trial_number") == "Trial"
+    assert figures.label("condition") == "Condition"
+    assert figures.label("block_type") == "Block type"
+    assert figures.label("setting_ring_radius") == "Ring radius"
+    assert figures.label("no_fixation") == "No fixation"
+    assert figures.label("correct") == "Correct"
+    assert figures.phrase("target_place") == "target position"
+    assert figures.names(()) == ""
+    assert figures.names(("condition",)) == "condition"
+    assert figures.names(("condition", "target_place")) == "condition and target position"
+    assert figures.names(("block_type", "condition", "set_size")) == "block type, condition and set size"

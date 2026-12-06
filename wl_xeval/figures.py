@@ -50,7 +50,8 @@ from matplotlib.text import Text
 from matplotlib.transforms import Bbox
 
 __all__ = ["NAVY", "MAGENTA", "TEAL", "TEAL_ON_PAPER", "PAPER", "INK", "QUIET", "HAIRLINE", "VIOLET", "SKY", "SLATE",
-           "SERIES", "SERIES_ON_PAPER", "FONTS", "DPI", "new_figure", "render_png", "polish_problems", "no_data", "ecdf"]
+           "SERIES", "SERIES_ON_PAPER", "FONTS", "DPI", "LABELS", "SETTING_PREFIX", "label", "phrase", "names",
+           "new_figure", "render_png", "polish_problems", "no_data", "ecdf"]
 
 NAVY = "#030711"
 MAGENTA = "#C9187B"
@@ -89,6 +90,46 @@ def _usable_fonts(faces) -> list[str]:
     usable = [name for name in FONTS[:-1] if any(300 <= weight <= 500 for weight in weights.get(name, ()))
               and any(weight >= 600 for weight in weights.get(name, ()))]
     return usable + [FONTS[-1]]
+
+
+#: **A figure never shows a column or setting name as written** (the coordinator's ruling,
+#: 2026-12-06): each is shown by its plain label, here, or else tidied (`label`).
+LABELS: dict[str, str] = {
+    "target_place": "Target position",
+    "target_direction_deg": "Target direction (deg)",
+    "target_eccentricity_deg": "Target eccentricity (deg)",
+    "set_size": "Set size",
+    "trial_number": "Trial",
+    "trial_id": "Trial",
+    "condition": "Condition",
+    "block_type": "Block type",
+    "run_number": "Run",
+    "outcome": "Outcome",
+}
+#: A trial column holding a setting that varied: `setting_<name>`, shown by its setting's name.
+SETTING_PREFIX = "setting_"
+
+
+def label(name: str) -> str:
+    """`name` (a column, a setting or an outcome word) as a figure shows it: its plain label, else
+    its words, a setting's prefix dropped, underscores as spaces and the first letter capital."""
+    if name in LABELS:
+        return LABELS[name]
+    words = (name[len(SETTING_PREFIX):] if name.startswith(SETTING_PREFIX) else name).replace("_", " ").strip()
+    return words[:1].upper() + words[1:]
+
+
+def phrase(name: str) -> str:
+    """`label(name)` inside a sentence: its first letter small."""
+    shown = label(name)
+    return shown[:1].lower() + shown[1:]
+
+
+def names(columns) -> str:
+    """Columns inside a sentence: "condition", "condition and target position", "block type,
+    condition and set size"; "" for none."""
+    shown = [phrase(column) for column in columns]
+    return " and ".join(shown) if len(shown) < 3 else f"{', '.join(shown[:-1])} and {shown[-1]}"
 
 
 #: Pixels per inch of the figure and its PNG. The report bound on a figure (2 MiB) was measured

@@ -31,7 +31,7 @@ from pydantic import BaseModel, ConfigDict
 from wl_xeval.behavior_summary import (ANSWERED, CORRECT, counts, fraction, group_label, outcome_order,
                                        present_columns)
 from wl_xeval.blocks import BlockResult, Figure, Metric
-from wl_xeval.table import Table, plain
+from wl_xeval.table import Table, natural, plain
 
 if TYPE_CHECKING:
     from wl_xeval.past import Past
@@ -109,7 +109,7 @@ def _object_column(values: list) -> np.ndarray:
 
 
 def _missing_last(value: object) -> tuple:
-    return (1, "") if value is None else (0, value)
+    return (1, "") if value is None else (0, natural(value))
 
 
 def _luminance(color: tuple[float, float, float]) -> float:
@@ -123,7 +123,7 @@ def _grid(cells: list[dict], kept: tuple[str, ...]) -> Figure:
     fraction correct and holding it and its trials."""
     import matplotlib.colors as mcolors
 
-    from wl_xeval.figures import INK, NAVY, PAPER, SKY, TEAL_ON_PAPER, new_figure, no_data
+    from wl_xeval.figures import INK, NAVY, PAPER, SKY, TEAL_ON_PAPER, label, names, new_figure, no_data
 
     across = kept[-1] if len(kept) > 1 else None
     down = kept[:-1] if across else kept
@@ -131,15 +131,15 @@ def _grid(cells: list[dict], kept: tuple[str, ...]) -> Figure:
     rows = list(dict.fromkeys(tuple(cell[name] for name in down) for cell in cells))
     column_labels = [group_label((value,)) for value in columns] if across else []
     row_labels = [group_label(key) for key in rows]
-    turned = max((len(label) for label in column_labels), default=0) > 6
-    label_in = 0.06 * max((len(label) for label in row_labels), default=0)
+    turned = max((len(text) for text in column_labels), default=0) > 6
+    label_in = 0.06 * max((len(text) for text in row_labels), default=0)
     width = max(3.4, 1.9 + label_in + 0.62 * len(columns))
     height = max(2.4, 1.3 + 0.42 * len(rows) + (0.06 * max(map(len, column_labels)) if turned else 0.0))
-    # Wide enough for the title too, at about 0.075 inches a bold 8.5 pt character.
-    fig = new_figure(max(width, 0.8 + 0.075 * len(f"Correct by {' and '.join(kept)}")), height)
-    ax = fig.add_subplot()
-    named = " and ".join(kept) if len(kept) < 3 else f"{', '.join(kept[:-1])} and {kept[-1]}"
+    named = names(kept)
     title = f"Correct by {named}" if kept else "Correct, all trials"
+    # Wide enough for the title too, at about 0.075 inches a bold 8.5 pt character.
+    fig = new_figure(max(width, 0.8 + 0.075 * len(title)), height)
+    ax = fig.add_subplot()
     ax.set_title(title)
     if not cells:
         no_data(ax, "no trials")
@@ -164,14 +164,14 @@ def _grid(cells: list[dict], kept: tuple[str, ...]) -> Figure:
             ax.text(column, row, text, ha="center", va="center", fontsize=6.0, color=PAPER if dark else INK)
         ax.set_xticks(range(len(columns)), column_labels, rotation=90 if turned else 0)
         ax.set_yticks(range(len(rows)), row_labels)
-        ax.set_xlabel(across or "", labelpad=6.0)
-        ax.set_ylabel(", ".join(down), labelpad=8.0)
+        ax.set_xlabel(label(across) if across else "", labelpad=6.0)
+        ax.set_ylabel(names(down)[:1].upper() + names(down)[1:], labelpad=8.0)
         ax.tick_params(length=0)
         for spine in ax.spines.values():
             spine.set_visible(False)
         # About 0.15 inches wide, whatever the grid's width (`fraction` is of the axes' width).
         cells_in = max(1.0, fig.get_figwidth() - label_in - 1.6)
-        fig.colorbar(image, ax=ax, label="fraction correct", fraction=min(0.08, 0.15 / cells_in), pad=0.03)
+        fig.colorbar(image, ax=ax, label="Fraction correct", fraction=min(0.08, 0.15 / cells_in), pad=0.03)
         shaded = int(np.isfinite(shade).sum())
         alt = (f"A grid of cells, {len(rows)} down by {len(columns)} across, by {named or 'all trials'}; each cell "
                f"holding trials is shaded by its fraction correct and holds it and its trial count ({shaded} of "

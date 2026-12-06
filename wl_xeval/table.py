@@ -15,6 +15,7 @@ Review Focus 5: a report holds no `NaN`).
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
@@ -62,9 +63,18 @@ def plain(value: Any) -> Any:
     return value
 
 
+def natural(value: Any) -> Any:
+    """A value's place in a natural order: text by its runs of digits as numbers and the rest as
+    text, so "name 2" comes before "name 10"; any other value as itself."""
+    if not isinstance(value, str):
+        return value
+    return tuple((0, int(run), "") if run.isdigit() else (1, 0, run) for run in re.split(r"(\d+)", value) if run)
+
+
 def _order(key: tuple) -> tuple:
-    """A group key's place: each part's value, a missing part after every present one."""
-    return tuple((1, 0) if part is None else (0, part) for part in key)
+    """A group key's place: each part's value in its natural order, a missing part after every
+    present one."""
+    return tuple((1, 0) if part is None else (0, natural(part)) for part in key)
 
 
 class Table:
@@ -115,7 +125,8 @@ class Table:
         return Table({name: array[mask] for name, array in self._columns.items()})
 
     def groups(self, by: str | Sequence[str]) -> list[tuple[tuple, Table]]:
-        """The rows split by the values of the columns `by`, as `(key, table)` with keys sorted and
+        """The rows split by the values of the columns `by`, as `(key, table)` with keys sorted
+        naturally (`natural`) and
         a missing value (NaN or None, written None in the key) after every present one."""
         names = [by] if isinstance(by, str) else list(by)
         keys = [tuple(plain(self[name][row]) for name in names) for row in range(self._length)]

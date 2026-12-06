@@ -14,10 +14,14 @@ engineering default, not a decision of the PI's, and each a setting a declaratio
   outcome named correct that is not answered is not counted, since `percent_correct` is over the
   answered trials.
 
-**A catch trial is known by how it ended** (`CATCH`): `correct_reject`, `false_alarm` or
-`catch_break`, the outcomes only a catch trial can end in. The trials table carries no other
-mark of one, so a catch trial that ended in something else (no fixation, say) is not counted in
-`n_catch`, and `percent_correct_reject` is over the catch trials the animal answered.
+**A catch trial is known by its array, or by how it ended** (XE-004, the coordinator's ruling of
+2026-12-06): a trial whose array names no target (a `set_size` with a null `target_place`,
+`session.ARRAY_COLUMNS`) is a catch however it ended, and so is one that ended `correct_reject`,
+`false_alarm` or `catch_break` (`CATCH`, the outcomes only a catch ends in), which is how a catch
+without an array, or in a view without the array columns, is known. `n_catch` counts the catches
+the animal answered (an outcome in `CATCH` is an answer by its nature), and
+`percent_correct_reject` is `correct_reject` over them. Unresolved places (all four array columns
+null) are no catch.
 
 **"The last"** are the last `last_n` answered trials by trial number, whatever the table's row
 order. The session's bins (`over_session`) are `bin_trials` consecutive trials, answered or not,
@@ -142,6 +146,15 @@ def counts(outcomes: np.ndarray, correct: Sequence[str], answered: Sequence[str]
     return int(is_answered.sum()), int((is_answered & np.isin(outcomes, list(correct))).sum())
 
 
+def _targetless_arrays(trials: Table) -> np.ndarray:
+    """Each trial whose array names no target (a `set_size` and no `target_place`): a catch. False
+    throughout where the trials carry no array columns."""
+    if not (trials.has("set_size") and trials.has("target_place")):
+        return np.zeros(len(trials), dtype=bool)
+    return np.array([plain(size) is not None and plain(place) is None
+                     for size, place in zip(trials["set_size"], trials["target_place"], strict=True)], dtype=bool)
+
+
 class BehaviorSummary:
     """How the task's trials ended: percent correct overall and over the last answered trials, the
     share of each way of not answering, correct rejections, and the same by group and over time."""
@@ -175,10 +188,10 @@ class BehaviorSummary:
         "n_trials": Metric("trials", "Every trial of the task's runs that were analyzed."),
         **{f"share_{outcome}": Metric("fraction", f"The trials that ended {outcome}, over every trial.",
                                       count="n_trials") for outcome in SHARES},
-        "percent_correct_reject": Metric("fraction", "correct_reject over the catch trials (those that ended "
-                                                     "correct_reject, false_alarm or catch_break).", count="n_catch"),
-        "n_catch": Metric("trials", "The trials that ended correct_reject, false_alarm or catch_break, the outcomes "
-                                    "only a catch trial ends in.", flaggable=False),
+        "percent_correct_reject": Metric("fraction", "correct_reject over the answered catch trials (n_catch).",
+                                         count="n_catch"),
+        "n_catch": Metric("trials", "The answered catch trials: those whose array names no target, answered, and "
+                                    "those that ended correct_reject, false_alarm or catch_break.", flaggable=False),
     }
 
     def run(self, task: TaskSlice, settings: BaseModel, past: Past) -> BlockResult:
@@ -189,7 +202,8 @@ class BehaviorSummary:
         answered_outcomes = outcomes[np.isin(outcomes, list(settings.answered))]
         last = answered_outcomes[max(0, len(answered_outcomes) - settings.last_n):]
         n_last, last_correct = len(last), int(np.isin(last, list(settings.correct)).sum())
-        n_catch = int(np.isin(outcomes, list(CATCH)).sum())
+        n_catch = int((np.isin(outcomes, list(CATCH))
+                       | (_targetless_arrays(trials) & np.isin(outcomes, list(settings.answered)))).sum())
         rejected = int((outcomes == "correct_reject").sum())
         metrics = {
             "percent_correct": fraction(n_correct, n_answered),
@@ -252,14 +266,14 @@ def _style(order: Sequence[str]) -> dict[str, tuple[str, str]]:
 def _outcome_bars(groups: list[tuple[tuple, Table]], kept: tuple[str, ...], order: Sequence[str]) -> Figure:
     """One horizontal bar a group, top to bottom, stacked by outcome, each segment its share of the
     group's trials. Horizontal, so a group's label is never turned or crowded by its neighbors'."""
-    from wl_xeval.figures import PAPER, new_figure, no_data
+    from wl_xeval.figures import PAPER, label, names, new_figure, no_data
 
     # Tall enough for a bar a group and for the legend's entries, one under the other; with more
     # entries than groups, the bars keep their thickness at the top, beside the legend's first.
     rows_tall = max(len(groups), 0.55 * len(order))
     fig = new_figure(5.2, 1.3 + 0.3 * rows_tall)
     ax = fig.add_subplot()
-    by = ", ".join(kept) if kept else "the whole task"
+    by = names(kept) if kept else "the whole task"
     ax.set_title(f"Outcomes by {by}" if kept else "Outcomes")
     if not groups:
         no_data(ax, "no trials")
@@ -271,15 +285,16 @@ def _outcome_bars(groups: list[tuple[tuple, Table]], kept: tuple[str, ...], orde
             shares = np.array([float(np.sum(rows["outcome"] == outcome)) / len(rows) for _, rows in groups])
             color, hatch = style[outcome]
             ax.barh(positions, shares, 0.62, left=lefts, color=color, hatch=hatch or None, edgecolor=PAPER,
-                    linewidth=0.4, label=outcome)
+                    linewidth=0.4, label=label(outcome))
             lefts += shares
         ax.set_yticks(positions, [f"{group_label(key)} (n = {len(rows)})" for key, rows in groups])
         ax.set_ylim(max(len(groups), rows_tall) - 0.4, -0.6)
         ax.set_xlim(0.0, 1.0)
-        ax.set_xlabel("share of trials")
+        ax.set_xlabel("Share of trials")
         ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1.0), handlelength=1.2, borderaxespad=0.0)
     alt = (f"Horizontal stacked bars, one for each group of trials by {by}, each split into the share of its trials "
-           f"that ended in each outcome ({', '.join(order)}); correct is magenta." if groups else
+           f"that ended in each outcome ({', '.join(label(outcome).lower() for outcome in order)}); correct is "
+           f"magenta." if groups else
            "No trials, so no bars.")
     return Figure(name="outcomes", title=f"How the trials ended, by {by}" if kept else "How the trials ended",
                   alt=alt, figure=fig)
@@ -305,8 +320,8 @@ def _over_session(bins: list[dict], bin_trials: int, first: int | None, last: in
         ax.set_xlim(first - pad, last + pad)
         ax.set_ylim(0.0, 1.05)
         ax.set_yticks(np.linspace(0.0, 1.0, 6))
-        ax.set_xlabel("trial (each bin's first)")
-        ax.set_ylabel("fraction correct")
+        ax.set_xlabel("Trial (each bin's first)")
+        ax.set_ylabel("Fraction correct")
         ax.xaxis.set_major_locator(MaxNLocator(integer=True, nbins=6))
     alt = (f"Fraction correct over the answered trials of each bin of {bin_trials} consecutive trials, plotted at the "
            f"bin's first trial; {len(shown)} of {len(bins)} bins had an answered trial.")

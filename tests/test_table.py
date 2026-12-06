@@ -8,7 +8,7 @@ import math
 import numpy as np
 import pytest
 
-from wl_xeval.table import Table
+from wl_xeval.table import Table, natural
 
 
 def test_rows_are_json_ready():
@@ -31,6 +31,14 @@ def test_groups_sort_keys_and_put_missing_last():
     text = Table.from_rows([{"a": "b", "b": 1}, {"a": None, "b": 1}, {"a": "a", "b": 2}, {"a": "a", "b": 1}])
     assert [key for key, _ in text.groups(["a", "b"])] == [("a", 1), ("a", 2), ("b", 1), (None, 1)]
     assert [len(part) for _, part in text.groups(("a", "b"))] == [1, 1, 1, 1]
+
+
+def test_text_keys_sort_naturally():
+    """The coordinator's ruling (2026-12-06): "name 2" before "name 10"."""
+    table = Table({"k": ["name 10", "name 2", "b1", "name 1", None, "a"]})
+    assert [key for key, _ in table.groups("k")] == [("a",), ("b1",), ("name 1",), ("name 2",), ("name 10",),
+                                                     (None,)]
+    assert sorted(["c10", "c9", "c", "10", "9"], key=natural) == ["9", "10", "c", "c9", "c10"]
 
 
 def test_where_keeps_columns_aligned():

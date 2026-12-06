@@ -10,7 +10,7 @@
         },
         "n_catch": {
           "count": null,
-          "description": "The trials that ended correct_reject, false_alarm or catch_break, the outcomes only a catch trial ends in.",
+          "description": "The answered catch trials: those whose array names no target, answered, and those that ended correct_reject, false_alarm or catch_break.",
           "flaggable": false,
           "unit": "trials"
         },
@@ -40,7 +40,7 @@
         },
         "percent_correct_reject": {
           "count": "n_catch",
-          "description": "correct_reject over the catch trials (those that ended correct_reject, false_alarm or catch_break).",
+          "description": "correct_reject over the answered catch trials (n_catch).",
           "flaggable": true,
           "unit": "fraction"
         },

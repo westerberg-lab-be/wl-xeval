@@ -21,7 +21,6 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 
 ## Features not yet planned
 
-- **XE-004** `behavior_summary` knows a catch trial only by how it ended (`correct_reject`, `false_alarm`, `catch_break`); since XE2 a catch's array is in the trials table (a `set_size` with a null `target_place`), so a catch that ended otherwise could be counted too. — 2026-12-06, [the plan's Task 7](superpowers/plans/2026-12-06-wl-xeval.md#task-7-block-behavior_summary) — waits on: nothing
 
 ## Deferred defects
 

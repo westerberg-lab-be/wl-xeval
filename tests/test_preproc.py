@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import importlib
 import json
 import math
 import shutil
@@ -133,6 +134,56 @@ def test_every_fuzzed_session_reads(preproc_root):
         changes = (session / "xcon" / "parameter_changes.jsonl").read_text().splitlines()
         assert len(view.parameter_changes) == len(changes), folder.name
         assert np.isfinite(view.parameter_changes["time_s"]).any(), folder.name
+
+
+def test_the_training_records_name_their_run_and_each_change_its_kind_and_act(preproc_root):
+    rigrecords = importlib.import_module(preproc.PREPROC + ".events.rigrecords")
+    for folder in FUZZ:
+        session = folder / "task" / "2027-01-14_01"
+        view = preproc.read_rig_session(session, "A", identifier=folder.name)
+        lines = (session / "xcon" / "parameter_changes.jsonl").read_text().splitlines()
+        fields, _ = rigrecords.change_fields(lines)
+        changes = view.parameter_changes.rows()
+        assert [row["kind"] for row in changes] == [field.kind for field in fields] != [], folder.name
+        assert [row["change"] for row in changes] == [json.loads(line)["change"] for line in lines], folder.name
+        # wl-xcon's run index 0 is the session's run 1, as each trial's run is read.
+        assert {row["run_number"] for row in changes} == set(view.trials["run_number"]) == {1}, folder.name
+        assert {row["run_number"] for row in view.controls.rows()} == {1}, folder.name
+    view = preproc.read_rig_session(REFERENCE_MAC, "REFERENCE", identifier="reference-mac")
+    assert [row["run_number"] for row in view.controls.rows()] == [1, 1]
+
+
+def test_a_record_with_no_change_log_has_none_made(preproc_root, tmp_path):
+    """wl-xcon appends `parameter_changes.jsonl` at its first row, so a session without the file
+    made no change: an empty table, as wl-preproc reads it, never None (which says a source carries
+    no record)."""
+    view = preproc.read_rig_session(REFERENCE_MAC, "REFERENCE", identifier="reference-mac")
+    assert view.parameter_changes is not None and len(view.parameter_changes) == 0
+    assert view.parameter_changes.columns == preproc.CHANGE_COLUMNS
+    copy = tmp_path / "session"
+    shutil.copytree(REFERENCE_MAC, copy)
+    (copy / "xcon" / "controls.jsonl").unlink()
+    bare = preproc.read_rig_session(copy, "REFERENCE", identifier="reference-mac")
+    assert bare.controls is not None and len(bare.controls) == 0
+    assert bare.controls.columns == preproc.CONTROL_COLUMNS
+
+
+def test_a_record_outside_every_run_names_none(preproc_root, tmp_path):
+    copy = tmp_path / "session"
+    shutil.copytree(FUZZ[0] / "task" / "2027-01-14_01", copy)
+    path = copy / "xcon" / "controls.jsonl"
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    rows += [{**rows[0], "run": None}, {**rows[0], "run": 7}]
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    changes = copy / "xcon" / "parameter_changes.jsonl"
+    lines = changes.read_text().splitlines()
+    changes.write_text("\n".join([*lines, json.dumps({**json.loads(lines[0]), "kind": "teleport", "run": None})]) + "\n")
+    view = preproc.read_rig_session(copy, "A", identifier="fuzz")
+    assert [row["run_number"] for row in view.controls.rows()] == [1, -1, -1]
+    assert view.parameter_changes.rows()[-1]["run_number"] == -1
+    assert view.parameter_changes.rows()[-1]["kind"] == "teleport"
+    # What wl-preproc could not read of a change's line is in the view's notes.
+    assert any("'teleport'" in note and "not counted as a person's act" in note for note in view.notes)
 
 
 def test_the_go_and_onset_codes_land_in_their_trials(preproc_root):

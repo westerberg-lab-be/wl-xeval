@@ -185,8 +185,9 @@ def catalogue(registry: Mapping[str, type[Block]] | None = None) -> dict:
 from wl_xeval.behavior_summary import BehaviorSummary  # noqa: E402
 from wl_xeval.outcome_grid import OutcomeGrid  # noqa: E402
 from wl_xeval.reaction_times import ReactionTimes  # noqa: E402
+from wl_xeval.session_stats import SessionStats  # noqa: E402
 from wl_xeval.staircase import Staircase  # noqa: E402
 
 #: name -> block class. Adding a block is a module and one entry here.
 BLOCKS: Mapping[str, type[Block]] = types.MappingProxyType(
-    {block.name: block for block in (BehaviorSummary, OutcomeGrid, ReactionTimes, Staircase)})
+    {block.name: block for block in (BehaviorSummary, OutcomeGrid, ReactionTimes, SessionStats, Staircase)})

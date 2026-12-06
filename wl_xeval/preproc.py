@@ -58,8 +58,14 @@ RUN_COLUMNS = ("run_number", "start_s", "stop_s", "task", "task_hash", "task_fil
 BLOCK_COLUMNS = ("block_id", "run_number", "block_type", "start_s", "stop_s", "n_trials")
 TRIAL_COLUMNS = ("trial_id", "run_number", "block_id", "block_type", "start_s", "stop_s", "outcome", "rig_outcome",
                  "trial_kind", "stepped", "condition", "fluid_ml", "shaping", *session.ARRAY_COLUMNS)
-CONTROL_COLUMNS = ("time_s", "timed_by", "kind", "run_index", "trial_index", "event_code", "detail", "by_kind")
-CHANGE_COLUMNS = ("time_s", "sequence", "name", "was", "now", "run_index", "event_code", "by_kind")
+#: The training records' columns. `run_number` is the session's run the row names (wl-xcon's run
+#: index, read as each trial's is), -1 for none; a change's `kind` and `change` (the act it belongs
+#: to, None where not recorded) are read from its stored line by wl-preproc's `change_fields`, under
+#: the names its NWB file gives them (`nwb/rig_record.py` at `aa743b5`).
+CONTROL_COLUMNS = ("time_s", "timed_by", "kind", "run_index", "run_number", "trial_index", "event_code", "detail",
+                   "by_kind")
+CHANGE_COLUMNS = ("time_s", "sequence", "name", "was", "now", "run_index", "run_number", "event_code", "by_kind",
+                  "kind", "change")
 
 
 class ReaderUnpublished(RuntimeError):
@@ -254,16 +260,20 @@ def read_rig_session(session_dir: Path, subject: str, *, identifier: str) -> Ses
     records = rigrecords.read_rig_records(session_dir)
     timing = rigtiming.time_records(records, rigtiming.code_times(decoded), rigtiming.run_instants(
         rig_runs.runs, {number: (start, end) for number, (start, end, _) in runs_measured.items()}))
-    xcon = session_dir / XCON
-    controls = None if not (xcon / rigrecords.CONTROLS_NAME).is_file() else Table.from_rows(
+    # wl-xcon appends each file at its first row (`wl_xcon/record.py`), so a file not written is
+    # none made, and wl-preproc's reader reads it as none: an empty table, never None.
+    controls = Table.from_rows(
         [{"time_s": time_s, "timed_by": timed_by, "kind": row.kind, "run_index": row.run_index,
-          "trial_index": row.trial_index, "event_code": _code(row.event_code), "detail": row.detail,
-          "by_kind": row.by_kind}
+          "run_number": rig_runs.run_numbers.get(row.run_index, -1), "trial_index": row.trial_index,
+          "event_code": _code(row.event_code), "detail": row.detail, "by_kind": row.by_kind}
          for row, (time_s, timed_by) in zip(records.controls, timing.controls, strict=True)], columns=CONTROL_COLUMNS)
-    changes = None if not (xcon / rigrecords.CHANGES_NAME).is_file() else Table.from_rows(
+    fields, field_problems = rigrecords.change_fields([row.row for row in records.changes])
+    changes = Table.from_rows(
         [{"time_s": time_s, "sequence": row.sequence, "name": row.name, "was": row.was, "now": row.now,
-          "run_index": row.run_index, "event_code": _code(row.event_code), "by_kind": row.by_kind}
-         for row, time_s in zip(records.changes, timing.changes, strict=True)], columns=CHANGE_COLUMNS)
+          "run_index": row.run_index, "run_number": rig_runs.run_numbers.get(row.run_index, -1),
+          "event_code": _code(row.event_code),
+          "by_kind": row.by_kind, "kind": field.kind, "change": field.change}
+         for row, time_s, field in zip(records.changes, timing.changes, fields, strict=True)], columns=CHANGE_COLUMNS)
 
     identity = Identity(
         identifier=identifier, subject=subject, session_id=session_dir.name,
@@ -272,7 +282,8 @@ def read_rig_session(session_dir: Path, subject: str, *, identifier: str) -> Ses
         demo=described is not None and described.demo is not None, source="rig_record")
     notes = (*rig_runs.problems, *(() if record is None else record.problems),
              *(() if described is None else described.problems), *problems,
-             *(f"decode: {error.reason} at {error.time_s:.6f} s" for error in assembly.errors), *timing.problems)
+             *(f"decode: {error.reason} at {error.time_s:.6f} s" for error in assembly.errors), *timing.problems,
+             *field_problems)
     return SessionView(identity=identity, runs=runs, blocks=blocks, trials=trials, conditions=constants,
                        events=Table.from_rows(events, columns=("time_s", "code", "trial_id")), controls=controls,
                        parameter_changes=changes, notes=tuple(notes))

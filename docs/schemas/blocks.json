@@ -394,6 +394,83 @@
     },
     {
       "metrics": {
+        "fluid_commanded_ml": {
+          "count": null,
+          "description": "The sum of the trials' `fluid_ml`: the fluid commanded, not delivered (the delivered line counts reward commands, and the fluid received is a reservoir reading; the PI's rule, 2026-10-18).",
+          "flaggable": true,
+          "unit": "mL"
+        },
+        "n_parameter_changes": {
+          "count": null,
+          "description": "A person's acts on a setting in the task's runs, as wl-preproc counts them: one an act, a revert's rows one.",
+          "flaggable": true,
+          "unit": "acts"
+        },
+        "n_pauses": {
+          "count": null,
+          "description": "The pauses a person sent in the task's runs, the rig's own left out.",
+          "flaggable": true,
+          "unit": "pauses"
+        },
+        "n_rewarded": {
+          "count": null,
+          "description": "The trials that commanded fluid (`fluid_ml` above 0).",
+          "flaggable": true,
+          "unit": "trials"
+        },
+        "n_runs": {
+          "count": null,
+          "description": "The task's runs analyzed.",
+          "flaggable": false,
+          "unit": "runs"
+        },
+        "run_time_s": {
+          "count": null,
+          "description": "The sum of the task's runs' stop less start, on the record's clock: how long they ran, not a claim about the system's timing.",
+          "flaggable": true,
+          "unit": "s"
+        },
+        "span_s": {
+          "count": null,
+          "description": "The first run's start to the last run's stop, gaps between runs included.",
+          "flaggable": true,
+          "unit": "s"
+        },
+        "total_trials": {
+          "count": null,
+          "description": "Every trial of the task's runs.",
+          "flaggable": true,
+          "unit": "trials"
+        },
+        "trials_per_min": {
+          "count": "total_trials",
+          "description": "Trials over the run time, in minutes.",
+          "flaggable": true,
+          "unit": "trials/min"
+        }
+      },
+      "name": "session_stats",
+      "needs": [
+        "trials"
+      ],
+      "settings": {
+        "additionalProperties": false,
+        "properties": {
+          "bin_s": {
+            "default": 300.0,
+            "description": "The width of each bin of `over_time`, in seconds; at least one. The builder's default, not a decision of the PI's.",
+            "minimum": 1.0,
+            "title": "Bin S",
+            "type": "number"
+          }
+        },
+        "title": "Settings",
+        "type": "object"
+      },
+      "version": 1
+    },
+    {
+      "metrics": {
         "full_task": {
           "count": null,
           "description": "1 when any trial ran with the training switch at `full_value`, else 0.",

@@ -37,6 +37,7 @@ from collections.abc import Iterable
 from itertools import combinations
 
 import matplotlib
+import matplotlib.dates as mdates
 import numpy as np
 from matplotlib import font_manager
 from cycler import cycler
@@ -47,13 +48,15 @@ from matplotlib.figure import Figure
 from matplotlib.image import AxesImage
 from matplotlib.lines import Line2D
 from matplotlib.text import Text
+from matplotlib.ticker import Formatter
 from matplotlib.transforms import Bbox
 
 from wl_xeval import session
 
 __all__ = ["NAVY", "MAGENTA", "TEAL", "TEAL_ON_PAPER", "PAPER", "INK", "QUIET", "HAIRLINE", "VIOLET", "SKY", "SLATE",
            "SERIES", "SERIES_ON_PAPER", "FONTS", "DPI", "LABELS", "SETTING_PREFIX", "label", "phrase", "names",
-           "new_figure", "SETTLE_PASSES", "settle", "render_png", "polish_problems", "no_data", "ecdf"]
+           "new_figure", "SETTLE_PASSES", "settle", "render_png", "EMPTY_ABOVE_MAX", "polish_problems", "no_data",
+           "ecdf", "DayTicks", "day_axis"]
 
 NAVY = "#030711"
 MAGENTA = "#C9187B"
@@ -107,6 +110,11 @@ LABELS: dict[str, str] = {
     "block_type": "Block type",
     "run_number": "Run",
     "outcome": "Outcome",
+    # The correct-share metrics are fractions, 0 to 1, as `behavior_summary` draws them.
+    "percent_correct": "Fraction correct",
+    "percent_correct_last_n": "Fraction correct, last n",
+    "percent_correct_stepped": "Fraction correct, stepped trials",
+    "percent_correct_reject": "Fraction correctly rejected",
 }
 #: A trial column holding a setting that varied: `setting_<name>`, shown by its setting's name.
 SETTING_PREFIX = session.SETTING_PREFIX
@@ -273,9 +281,10 @@ SETTLE_PASSES = 6
 
 
 def _placed(fig: Figure) -> list[tuple[float, ...]]:
-    """Where each axes sits, in pixels to a thousandth."""
+    """Where the layout puts each axes, in pixels to a thousandth: its room, before a fixed aspect
+    shrinks it inside that room (which drawing does again, the same way, every time)."""
     width, height = fig.canvas.get_width_height(physical=True)
-    return [tuple(round(float(value) * scale, 3) for value, scale in zip(ax.get_position().bounds,
+    return [tuple(round(float(value) * scale, 3) for value, scale in zip(ax.get_position(original=True).bounds,
                                                                          (width, height, width, height), strict=True))
             for ax in fig.get_axes()]
 
@@ -421,9 +430,76 @@ def _name(ax: Axes, index: int) -> str:
     return f"axes {index + 1} ({title!r})" if title else f"axes {index + 1} (untitled)"
 
 
+#: The most of a figure's height that may stand empty above its highest axes that plots.
+EMPTY_ABOVE_MAX = 0.15
+#: Formatters that put dates on an axis.
+_DATE_FORMATTERS = (mdates.DateFormatter, mdates.AutoDateFormatter, mdates.ConciseDateFormatter)
+
+
+class DayTicks(Formatter):
+    """Days on an axis as plain dates: "Jan 8", "Jan 15", "Feb 1", the year written once, at the
+    first tick and at the first tick of each new year ("Jan 1, 2027"); month ticks as "Jul",
+    "Jan 2027"; year ticks as "2026". Each tick is read as the calendar day it falls on, with no
+    time zone: the axis holds lab days (`day_axis`), never converted."""
+
+    def __call__(self, x, pos=None) -> str:
+        return self.format_ticks([x])[0]
+
+    def format_ticks(self, values) -> list[str]:
+        days = [mdates.num2date(value).date() for value in values]
+        if days and all(day.month == 1 and day.day == 1 for day in days):
+            return [str(day.year) for day in days]
+        monthly = all(day.day == 1 for day in days)
+        out, year = [], None
+        for day in days:
+            text = f"{day:%b}" if monthly else f"{day:%b} {day.day}"
+            if day.year != year:
+                text += f" {day.year}" if monthly else f", {day.year}"
+                year = day.year
+            out.append(text)
+        return out
+
+
+def day_axis(axis) -> None:
+    """Put days on `axis` (an `Axis` whose values are `matplotlib.dates.date2num` of lab days):
+    ticks at whole days or coarser, labeled by `DayTicks`, with no offset text."""
+    locator = mdates.AutoDateLocator(minticks=3, maxticks=6, interval_multiples=True)
+    locator.intervald[mdates.HOURLY] = []
+    locator.intervald[mdates.MINUTELY] = []
+    locator.intervald[mdates.SECONDLY] = []
+    locator.intervald[mdates.MICROSECONDLY] = []
+    axis.set_major_locator(locator)
+    axis.set_major_formatter(DayTicks())
+
+
+def _date_axis(axis) -> bool:
+    return isinstance(axis.get_major_formatter(), (*_DATE_FORMATTERS, DayTicks))
+
+
+def _empty_above(fig: Figure, placed, height: float) -> float | None:
+    """The part of `fig`'s height above its highest axes that plots, less what level text fills
+    there (a title, a legend, a row of labels); None without such axes. Upright text does not count
+    as filling: a column of it leaves its rows empty across the figure."""
+    plots = [ax for ax in fig.get_axes() if ax.get_visible() and ax.axison]
+    if not plots:
+        return None
+    # The room the layout gave each axes, not the box a fixed aspect shrinks it to inside that room.
+    top = max(ax.get_position(original=True).y1 for ax in plots) * height
+    spans = sorted((max(box.y0, top), min(box.y1, height)) for text, box in placed
+                   if box.y1 > top and round(text.get_rotation()) % 180 == 0)
+    filled, reach = 0.0, top
+    for low, high in spans:
+        if high > reach:
+            filled += high - max(low, reach)
+            reach = high
+    return (height - top - filled) / height
+
+
 def polish_problems(fig: Figure) -> list[str]:
     """What keeps `fig` from being shown: text drawn over other text, text that runs off the
-    canvas or is cut by its axes, and an axes showing no data that does not say so (`no_data`).
+    canvas or is cut by its axes, an axes showing no data that does not say so (`no_data`), a date
+    axis writing an offset beside its dates, and more than `EMPTY_ABOVE_MAX` of the figure's height
+    standing empty above its axes.
 
     The figure is settled (`settle`), so what is measured is what `render_png` writes, then drawn,
     and every text artist actually drawn (titles, labels, tick labels, legend entries, notes) is
@@ -443,6 +519,16 @@ def polish_problems(fig: Figure) -> list[str]:
     for (first, first_box), (second, second_box) in combinations(placed, 2):
         if _overlap(first_box, second_box):
             problems.append(f"text {first.get_text()!r} and text {second.get_text()!r} overlap")
+    for index, ax in enumerate(fig.get_axes()):
+        for axis in (ax.xaxis, ax.yaxis):
+            offset = axis.get_offset_text()
+            if _date_axis(axis) and offset.get_visible() and offset.get_text().strip():
+                problems.append(f"{_name(ax, index)} writes {offset.get_text()!r} beside its dates: label each date "
+                                "in full (day_axis)")
+    empty = _empty_above(fig, placed, height)
+    if empty is not None and empty > EMPTY_ABOVE_MAX:
+        problems.append(f"{empty:.0%} of the figure's height stands empty above its axes (at most "
+                        f"{EMPTY_ABOVE_MAX:.0%})")
     for index, ax in enumerate(fig.get_axes()):
         if ax.get_visible() and not _says_no_data(ax) and not any(_shows_data(mark) for mark in _marks(ax)):
             problems.append(f"{_name(ax, index)} shows no data and does not say so: call no_data(ax)")

@@ -13,6 +13,7 @@ import dataclasses
 import datetime as dt
 import json
 import random
+import re
 import tomllib
 from pathlib import Path
 
@@ -192,12 +193,16 @@ def _staircase(stage: int | None, full: int = 0, stages=("Alone", "Fade-in", "Cr
 
 
 def _past_session(identifier: str, when: dt.datetime, *, numbers=(), hashes=("sha256:sim",), version="sha256:d",
-                  demo: bool = False, config: str | None = None) -> PastSession:
+                  demo: bool = False, config: str | None = None, session_id: str | None = None) -> PastSession:
+    """An earlier report. Its session id names its UTC date as the lab day, numbered by the fifth
+    of the day it began in, so sessions of one day are told apart, unless `session_id` is given."""
     found = {item.block: item for item in numbers}
+    session_id = session_id or f"{when:%Y-%m-%d}_{1 + when.hour // 5:02d}"
     if config is not None:
         found["history"] = _numbers_of("history", tables={"series": [{"identifier": identifier, "config": config}]},
                                        units={})
-    manifest = ReportManifest(identifier=identifier, subject="sim", session_id="s", session_datetime=when, demo=demo,
+    manifest = ReportManifest(identifier=identifier, subject="sim", session_id=session_id, session_datetime=when,
+                              demo=demo,
                               source="sim", wl_xeval=WlXeval(version="0.0.1"), created_at=NOW)
     report = TaskReport(task="sim_task", task_hashes=list(hashes), runs=[1], blocks=[],
                         declaration=DeclarationRef(path="tasks/sim_task/analysis.toml", version=version))
@@ -454,7 +459,7 @@ def test_twelve_markers_in_five_days_inside_years_are_one_labeled_band():
     fig = result.figures[0].figure
     strip = fig.get_axes()[0]
     assert [text.get_text() for text in strip.texts] == ["12 changes"]
-    assert len(strip.patches) == 1  # the band
+    assert len(fig.get_axes()[1].patches) == 1  # the band, across the panel
     assert polish_problems(fig) == []
 
 
@@ -474,7 +479,9 @@ def test_markers_far_apart_are_lines_labeled_by_kind():
 
 
 def _x(when: dt.datetime) -> float:
-    return float(mdates.date2num(when))
+    """Where `_past_session` places a session begun at `when`: its day, a fifth of a day on for
+    each fifth of the day before the one it began in."""
+    return float(mdates.date2num(dt.datetime(when.year, when.month, when.day))) + 0.2 * (when.hour // 5)
 
 
 def test_this_session_is_the_accent_and_earlier_ones_navy():
@@ -559,8 +566,7 @@ def test_panel_titles_name_the_metric_its_block_when_shared_and_its_unit_once():
     series = ("behavior_summary.percent_correct", "session_stats.percent_correct", "session_stats.total_trials")
     result = _history([_past_session("a", START, numbers=[_correct(0.5), stats])], this=[_correct(0.6), stats],
                       series=series)
-    assert _titles(result) == ["Percent correct, behavior summary (fraction)",
-                               "Percent correct, session stats (fraction)", "Total trials"]
+    assert _titles(result) == ["Fraction correct, behavior summary", "Fraction correct, session stats", "Total trials"]
     assert result.figures[0].figure._suptitle.get_text() == "History on the task"
 
 
@@ -570,7 +576,7 @@ def test_without_this_sessions_numbers_the_unit_is_the_latest_sessions():
                 _past_session("b", START + dt.timedelta(days=1),
                               numbers=[_numbers_of("behavior_summary", units={"percent_correct": "new"},
                                                    percent_correct=0.5)])]
-    assert _titles(_history(sessions)) == ["Percent correct (new)"]
+    assert _titles(_history(sessions)) == ["Fraction correct (new)"]
 
 
 def test_a_groups_label_names_one_sessions_kinds_and_counts_a_bands():
@@ -616,8 +622,9 @@ def test_the_dates_are_on_the_lowest_panel_with_values():
     fig = result.figures[0].figure
     render_png(fig)
     *_, drawn, empty = fig.get_axes()
-    assert drawn.get_xlabel() == "Session date (UTC)" and empty.get_xlabel() == ""
-    assert [label.get_text() for label in drawn.get_xticklabels() if label.get_visible() and label.get_text()]
+    assert drawn.get_xlabel() == "Session date" and empty.get_xlabel() == ""
+    shown = [label.get_text() for label in drawn.get_xticklabels() if label.get_visible() and label.get_text()]
+    assert shown and all(re.fullmatch(r"[A-Z][a-z]{2}( \d{1,2})?(,? \d{4})?|\d{4}", text) for text in shown), shown
     assert polish_problems(fig) == []
 
 
@@ -626,3 +633,65 @@ def test_five_keys_take_two_rows():
     fig = _history(every_key[1], this=every_key[3], **every_key[2]).figures[0].figure
     (legend,) = fig.legends
     assert len(legend.get_texts()) == 5 and legend._ncols == 3
+
+
+def test_a_session_is_drawn_on_the_lab_day_its_id_names_not_its_utc_date():
+    """A session the lab began late on Feb 9 (local), already Feb 10 in UTC: its id says Feb 9,
+    and that is where it is drawn, and written."""
+    late = dt.datetime(2027, 2, 10, 2, 30, tzinfo=dt.timezone.utc)
+    view = sim.synthetic_session([SimTrial("correct")], session_datetime=late)
+    view = dataclasses.replace(view, identity=dataclasses.replace(view.identity, session_id="2027-02-09_01"))
+    earlier = _past_session("a", dt.datetime(2027, 2, 3, 1, tzinfo=dt.timezone.utc), numbers=[_correct(0.5)],
+                            session_id="2027-02-02_02")
+    result = _history([earlier], task=view.for_task("sim_task"), this=[_correct(0.6)])
+    rows = result.tables["series"].rows()
+    assert [row["session_date"] for row in rows] == ["2027-02-02", "2027-02-09"]
+    panel = result.figures[0].figure.get_axes()[-1]
+    (this,) = [collection for collection in panel.collections
+               if tuple(np.round(collection.get_facecolor()[0][:3], 3)) == tuple(np.round(mcolors.to_rgb(MAGENTA), 3))]
+    assert this.get_offsets()[0][0] == pytest.approx(mdates.date2num(dt.datetime(2027, 2, 9)))
+    (navy,) = [collection for collection in panel.collections if collection is not this]
+    assert navy.get_offsets()[0][0] == pytest.approx(mdates.date2num(dt.datetime(2027, 2, 2)) + 0.2)
+    assert "on 2027-02-02 to 2027-02-09 (lab days)" in result.figures[0].alt.replace("from 2027", "on 2027")
+    assert not [note for note in result.notes if "lab day" in note]
+    unnamed = _history([_past_session("b", START, numbers=[_correct(0.5)], session_id="odd")])
+    assert ("1 session has an id naming no lab day (YYYY-MM-DD_NN), so placed on the UTC date") in unnamed.notes
+
+
+def test_change_labels_are_level_beside_their_lines_and_stacked_only_where_they_would_meet():
+    day = dt.timedelta(days=1)
+    far = [_past_session("a", START, numbers=[_staircase(0)], config="standard"),
+           _past_session("b", START + 20 * day, numbers=[_staircase(1)], config="standard"),
+           _past_session("c", START + 40 * day, numbers=[_staircase(1)], config="harder")]
+    fig = _history(far, this=[_staircase(1)], task=_slice(START + 60 * day, config="harder"),
+                   series=("staircase.stage_reached",)).figures[0].figure
+    strip = fig.get_axes()[0]
+    assert [(text.get_text(), text.get_rotation()) for text in strip.texts] == [("Stage", 0.0), ("Config", 0.0)]
+    assert {text.xy[1] for text in strip.texts} == {0.5}  # one row
+    # Two changes 4 days apart in 60: their lines stand apart, their labels would meet.
+    near = [_past_session("a", START, numbers=[_staircase(0)], config="standard"),
+            _past_session("b", START + 30 * day, numbers=[_staircase(1)], config="standard"),
+            _past_session("c", START + 34 * day, numbers=[_staircase(1)], config="harder")]
+    fig = _history(near, this=[_staircase(1)], task=_slice(START + 60 * day, config="harder"),
+                   series=("staircase.stage_reached",)).figures[0].figure
+    strip = fig.get_axes()[0]
+    # The earlier label rises a row, so the later line stops below it.
+    assert sorted((text.get_text(), text.xy[1]) for text in strip.texts) == [("Config", 0.5), ("Stage", 1.5)]
+    assert polish_problems(fig) == []
+
+
+def test_change_labels_climb_where_a_later_line_would_cross_an_earlier_label():
+    """Three changes a quarter inch apart: placed right to left, each earlier label rises a row
+    over the next, so no line crosses a label; one at the right edge sits on its line's left."""
+    day = dt.timedelta(days=1)
+    old = {"version": "sha256:c"}
+    sessions = [_past_session("a", START, numbers=[_staircase(0)], config="standard", **old),
+                _past_session("b", START + 30 * day, numbers=[_staircase(1)], config="standard", **old),
+                _past_session("c", START + 33 * day, numbers=[_staircase(1)], config="harder", **old),
+                _past_session("d", START + 36 * day, numbers=[_staircase(1)], config="harder")]
+    fig = _history(sessions, this=[_staircase(1)], task=_slice(START + 60 * day, config="standard"),
+                   series=("staircase.stage_reached",)).figures[0].figure
+    strip = fig.get_axes()[0]
+    assert [(text.get_text(), text.xy[1], text.get_ha()) for text in strip.texts] == [
+        ("Stage", 2.5, "left"), ("Config", 1.5, "left"), ("Analysis version", 0.5, "left"), ("Config", 0.5, "right")]
+    assert polish_problems(fig) == []

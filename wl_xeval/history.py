@@ -27,6 +27,11 @@ A session that cannot say a kind (no `staircase` numbers, or a report older than
 which records the config in its `series` table) neither makes nor hides a change: the next session
 that says is compared with the last that said. The first session has no markers.
 
+**A session is placed on its lab day**, the date its session id names (`YYYY-MM-DD_NN`, wl-xcon's
+day, never converted to UTC): a session that runs past midnight UTC is drawn on the day the lab
+ran it. Sessions of one day are drawn a fifth of a day apart in their id's order (`_SAME_DAY`). A
+session whose id names no day is placed on its UTC date, and a note says so.
+
 **Demos are left out** of the earlier sessions unless `include_demo` (the plan's Review Focus 2).
 This session is always shown, a demo or not, and a note says when it is one.
 
@@ -44,6 +49,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
+import re
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -73,8 +79,7 @@ MAX_SERIES = 8
 STAIRCASE = "staircase"
 
 #: The figure's layout, in inches: an engineering default. The axes are about `_AXES_IN` wide, and
-#: markers closer than `_GAP_IN` there are drawn as one band, so their upright labels, each about a
-#: line of 7 pt text wide, cannot touch.
+#: markers closer than `_GAP_IN` there are drawn as one band.
 _WIDTH_IN = 6.4
 _AXES_IN = 5.4
 _GAP_IN = 0.2
@@ -85,8 +90,16 @@ _PAD_DAYS = 2.0
 #: Past this many dated sessions each is a point of the line alone, not a dot: the dots would
 #: merge into a bar.
 _DOTS_MAX = 150
-#: About how tall a 7 pt character stands when a label is turned upright.
-_CHAR_IN = 0.05
+#: About how wide a 7 pt character of a change's label is, and the gap kept between two labels.
+_CHAR_IN = 0.055
+_LABEL_GAP_IN = 0.08
+#: How tall a row of change labels is, and the most rows: past them, nearby changes are joined.
+_ROW_IN = 0.16
+_MAX_ROWS = 3
+#: A session id's lab day and its number that day (wl-xcon's `YYYY-MM-DD_NN`), and how far apart
+#: in days sessions of one day are drawn (at most five apart; a later one shares the fifth's place).
+_SESSION_ID = re.compile(r"^(\d{4})-(\d{2})-(\d{2})_(\d+)$")
+_SAME_DAY = 0.2
 #: The longest label two kinds of one session are named by, else they are counted.
 _JOINED_MAX = 20
 #: The most markers the alt text names one by one.
@@ -103,6 +116,9 @@ class _Row:
 
     identifier: str
     when: dt.datetime | None
+    #: Where the session is drawn, in days (`matplotlib.dates.date2num`): its lab day, a fifth of a
+    #: day on for each session before it that day; None when it has no date.
+    x: float | None
     demo: bool
     values: dict[str, float | None]
     state: dict[str, str | None]
@@ -190,8 +206,11 @@ class History:
                 other_version[key] += other
             state = _past_state(session)
             unknown_config += state["config"] is None
-            rows.append(_Row(session.identifier, session.session_datetime, session.manifest.demo, values, state))
-        rows.append(_Row(identity.identifier, identity.session_datetime, identity.demo,
+            rows.append(_Row(session.identifier, session.session_datetime,
+                             _place(session.manifest.session_id, session.session_datetime), session.manifest.demo,
+                             values, state))
+        rows.append(_Row(identity.identifier, identity.session_datetime,
+                         _place(identity.session_id, identity.session_datetime), identity.demo,
                          {key: _value(this.numbers.get(key.partition(".")[0]), key.partition(".")[2])
                           for key in settings.series},
                          _this_state(task, this.numbers, this.declaration_version)))
@@ -216,6 +235,11 @@ class History:
                          "include_demo")
         if identity.session_datetime is None:
             notes.append("this session has no date, so it is counted but not placed in time")
+        no_day = sum(1 for session in earlier if _lab_day(session.manifest.session_id) is None) + int(
+            identity.session_datetime is not None and _lab_day(identity.session_id) is None)
+        if no_day:
+            notes.append(f"{_plural(no_day, 'session')} {'has an id' if no_day == 1 else 'have ids'} naming no lab day "
+                         "(YYYY-MM-DD_NN), so placed on the UTC date")
 
         markers = _markers(rows)
         dated = [row.when for row in rows if row.when is not None]
@@ -232,6 +256,29 @@ class History:
                                    "markers": Table.from_rows(markers, columns=("identifier", "session_datetime",
                                                                                 "kind", "from", "to"))},
                            figures=(_figure(rows, settings.series, units, markers),), notes=tuple(notes))
+
+
+def _lab_day(session_id: str | None) -> tuple[dt.date, int] | None:
+    """The lab day a session id names, and the session's number that day; None for another id."""
+    found = _SESSION_ID.match(session_id or "")
+    if found is None:
+        return None
+    try:
+        return dt.date(int(found[1]), int(found[2]), int(found[3])), int(found[4])
+    except ValueError:
+        return None
+
+
+def _place(session_id: str | None, when: dt.datetime | None) -> float | None:
+    """Where a session is drawn: its lab day (the id's, never converted), on by a fifth of a day
+    for each session before it that day; its UTC date when its id names none; None undated."""
+    import matplotlib.dates as mdates
+
+    if when is None:
+        return None
+    named = _lab_day(session_id)
+    day, number = named if named is not None else (when.astimezone(dt.timezone.utc).date(), 1)
+    return float(mdates.date2num(dt.datetime(day.year, day.month, day.day))) + _SAME_DAY * min(max(number - 1, 0), 4)
 
 
 def _value(numbers: BlockNumbers | None, metric: str) -> float | None:
@@ -323,6 +370,13 @@ def _iso(when: dt.datetime | None) -> str | None:
     return None if when is None else when.isoformat()
 
 
+def _day_text(x: float | None) -> str | None:
+    """The lab day a session is drawn on, as `YYYY-MM-DD`."""
+    import matplotlib.dates as mdates
+
+    return None if x is None else mdates.num2date(x).date().isoformat()
+
+
 def _markers(rows: Sequence[_Row]) -> list[dict[str, Any]]:
     """A marker for each kind at each session that says a value other than the last said."""
     last: dict[str, str] = {}
@@ -340,12 +394,13 @@ def _markers(rows: Sequence[_Row]) -> list[dict[str, Any]]:
 
 
 def _series_table(rows: Sequence[_Row], series: Sequence[str]) -> Table:
-    columns = ("identifier", "session_datetime", "demo", *series, *KINDS[:2], "task_hashes", "declaration_version",
+    columns = ("identifier", "session_datetime", "session_date", "demo", *series, *KINDS[:2], "task_hashes", "declaration_version",
                "full_task")
     out = []
     for row in rows:
         state = row.state
-        out.append({"identifier": row.identifier, "session_datetime": _iso(row.when), "demo": bool(row.demo),
+        out.append({"identifier": row.identifier, "session_datetime": _iso(row.when), "session_date": _day_text(row.x),
+                    "demo": bool(row.demo),
                     **row.values, "stage": state["stage"], "config": state["config"],
                     "task_hashes": state["task_version"], "declaration_version": state["declaration_version"],
                     "full_task": state["full_task"]})
@@ -401,6 +456,49 @@ class _Group:
         return f"{len(self.kinds)} changes"
 
 
+def _label_rows(groups: Sequence[_Group], low: float, high: float) -> list[tuple[_Group, int, str]] | None:
+    """Each group's label row and side: level, beside its line (on its right, or on its left where
+    the right would run past the axes), in the lowest row where it meets no other label and crosses
+    no line rising past it, and its own line crosses no label below it. Placed left to right, else
+    right to left (an earlier label then rising over a later one); None when either takes more
+    than `_MAX_ROWS` rows."""
+    for order in (list(groups), list(reversed(groups))):
+        placed = _rows_in(order, low, high)
+        if placed is not None:
+            where = {id(group): index for index, group in enumerate(groups)}
+            return sorted(placed, key=lambda item: where[id(item[0])])
+    return None
+
+
+def _rows_in(order: Sequence[_Group], low: float, high: float) -> list[tuple[_Group, int, str]] | None:
+    scale = _AXES_IN / (high - low)
+    spans: list[list[tuple[float, float]]] = []
+    lines: list[tuple[float, int]] = []
+    placed = []
+    for group in order:
+        at = ((group.first + group.last) / 2 - low) * scale
+        wide = _CHAR_IN * len(group.text) + 0.05
+        side = "left" if at + wide <= _AXES_IN else "right"
+        start, stop = (at, at + wide) if side == "left" else (at - wide, at)
+        for row in range(_MAX_ROWS):
+            taken = row < len(spans) and any(start < end + _LABEL_GAP_IN and begin < stop + _LABEL_GAP_IN
+                                              for begin, end in spans[row])
+            crossed = any(start - _LABEL_GAP_IN < line < stop + _LABEL_GAP_IN for line, top in lines if top >= row)
+            # Its own line rises through every row below its label: no label there may sit across it.
+            blocks = any(begin - _LABEL_GAP_IN < at < end + _LABEL_GAP_IN
+                         for below in spans[:row] for begin, end in below)
+            if not (taken or crossed or blocks):
+                break
+        else:
+            return None
+        while len(spans) <= row:
+            spans.append([])
+        spans[row].append((start, stop))
+        lines.append((at, row))
+        placed.append((group, row, side))
+    return placed
+
+
 def _groups(markers: Sequence[dict], x_of: Mapping[str, float], gap: float) -> list[_Group]:
     """The markers, a group a session, then groups closer than `gap` joined into one band."""
     by_session: dict[float, list[str]] = {}
@@ -421,16 +519,16 @@ def _groups(markers: Sequence[dict], x_of: Mapping[str, float], gap: float) -> l
 
 def _figure(rows: Sequence[_Row], series: Sequence[str], units: Mapping[str, str], markers: Sequence[dict]
             ) -> Figure:
-    """A panel a series, over the sessions' dates, sharing the date axis: each earlier session a
-    navy dot (a demo open), joined in order, and this one in magenta (the one accent); each marker
-    a hairline across the panels, labeled by its kind in a strip above them, and a dense run of
-    them one band labeled with its count."""
-    import matplotlib.dates as mdates
+    """A panel a series, over the sessions' lab days, sharing the date axis: each earlier session
+    a navy dot (a demo open), joined in order, and this one in magenta (the one accent); each
+    marker a hairline across the panels, labeled by its kind level beside it just above them (in a
+    second or third row only where two labels would meet), and a dense run of them one band labeled
+    with its count."""
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
     from matplotlib.ticker import MaxNLocator
 
-    from wl_xeval.figures import HAIRLINE, MAGENTA, NAVY, new_figure, no_data
+    from wl_xeval.figures import HAIRLINE, MAGENTA, NAVY, day_axis, new_figure, no_data
 
     title = "History on the task"
     dated = [row for row in rows if row.when is not None]
@@ -439,14 +537,19 @@ def _figure(rows: Sequence[_Row], series: Sequence[str], units: Mapping[str, str
         no_data(fig.add_subplot(), "no dated sessions")
         return Figure(name="series", title=title, figure=fig,
                       alt="No session on the task has a date, so none can be placed in time.")
-    x = np.array([mdates.date2num(row.when) for row in dated], dtype=float)
-    x_of = {row.identifier: value for row, value in zip(dated, x, strict=True)}
-    span = float(x[-1] - x[0])
-    pad = max(_PAD_DAYS, 0.04 * span)
-    low, high = float(x[0]) - pad, float(x[-1]) + pad
-    groups = _groups(markers, x_of, (high - low) * _GAP_IN / _AXES_IN)
-    longest = max((len(group.text) for group in groups), default=0)
-    strip_in = 0.2 + _CHAR_IN * longest if groups else 0.0
+    x = np.array([row.x for row in dated], dtype=float)
+    x_of = {row.identifier: row.x for row in dated}
+    pad = max(_PAD_DAYS, 0.04 * float(x.max() - x.min()))
+    low, high = float(x.min()) - pad, float(x.max()) + pad
+    gap = (high - low) * _GAP_IN / _AXES_IN
+    groups = _groups(markers, x_of, gap)
+    placed = _label_rows(groups, low, high)
+    while placed is None:
+        gap *= 1.5
+        groups = _groups(markers, x_of, gap)
+        placed = _label_rows(groups, low, high)
+    rows_used = 1 + max((row for _, row, _ in placed), default=-1)
+    strip_in = _ROW_IN * rows_used
     height = 0.75 + _PANEL_IN * len(series) + strip_in
     fig = new_figure(_WIDTH_IN, height)
     fig.suptitle(title)
@@ -455,14 +558,13 @@ def _figure(rows: Sequence[_Row], series: Sequence[str], units: Mapping[str, str
     if groups:
         strip = axes.pop(0)
         strip.set_axis_off()
-        strip.set_ylim(0.0, 1.0)
-        for group in groups:
+        strip.set_ylim(0.0, float(rows_used))
+        for group, row, side in placed:
             middle = (group.first + group.last) / 2
-            if group.sessions > 1:
-                strip.axvspan(group.first, group.last, ymax=0.12, color=HAIRLINE, alpha=0.3, linewidth=0)
-            strip.plot([middle, middle], [0.0, 0.12], color=HAIRLINE, linewidth=0.8)
-            strip.text(middle, 0.16, group.text, rotation=90, ha="center", va="bottom", fontsize=7.0,
-                       transform=strip.get_xaxis_transform(), clip_on=False)
+            level = row + 0.5
+            strip.plot([middle, middle], [0.0, level + 0.3], color=HAIRLINE, linewidth=0.8)
+            strip.annotate(group.text, (middle, level), xytext=(2.5 if side == "left" else -2.5, 0.0),
+                           textcoords="offset points", ha=side, va="center", fontsize=7.0, annotation_clip=False)
     this = rows[-1]
     earlier = np.array([row is not this for row in dated])
     demo = np.array([row.demo for row in dated])
@@ -497,11 +599,9 @@ def _figure(rows: Sequence[_Row], series: Sequence[str], units: Mapping[str, str
         return Figure(name="series", title=title, alt=_alt(dated, series, markers, this), figure=fig)
     # The date axis is the lowest panel with values: a panel saying "no values" has none.
     bottom = drawn[-1]
-    locator = mdates.AutoDateLocator(tz=dt.timezone.utc, minticks=3, maxticks=7)
-    bottom.xaxis.set_major_locator(locator)
-    bottom.xaxis.set_major_formatter(mdates.ConciseDateFormatter(locator, tz=dt.timezone.utc))
+    day_axis(bottom.xaxis)
     bottom.xaxis.set_tick_params(labelbottom=True)
-    bottom.set_xlabel("Session date (UTC)")
+    bottom.set_xlabel("Session date")
     handles, names = [], []
     if earlier.any():
         handles.append(Line2D([], [], linestyle="none", marker="o", markersize=3.5, color=NAVY, markeredgewidth=0)
@@ -531,15 +631,16 @@ def _alt(dated: Sequence[_Row], series: Sequence[str], markers: Sequence[dict], 
     from wl_xeval.figures import phrase
 
     shown = ", ".join(phrase(key.partition(".")[2]) for key in series)
-    first, last = dated[0].when, dated[-1].when
+    first, last = _day_text(min(row.x for row in dated)), _day_text(max(row.x for row in dated))
     where = "in magenta" if this in dated else "not placed, since it has no date"
     text = (f"{shown.capitalize()} in each of the {_plural(len(dated), 'dated session')} on the task from "
-            f"{first:%Y-%m-%d} to {last:%Y-%m-%d}, one panel a series over the sessions' dates: earlier sessions as "
+            f"{first} to {last} (lab days), one panel a series over the sessions' dates: earlier sessions as "
             f"navy dots joined in order, this session {where}.")
     if not markers:
         return text + " No training step is marked."
-    named = [f"{KIND_LABELS[marker['kind']].lower()} on {marker['session_datetime'][:10]}"
-             for marker in markers if marker["session_datetime"] is not None]
+    day_of = {row.identifier: _day_text(row.x) for row in dated}
+    named = [f"{KIND_LABELS[marker['kind']].lower()} on {day_of[marker['identifier']]}"
+             for marker in markers if marker["identifier"] in day_of]
     more = len(named) - _ALT_MARKERS
     listed = ", ".join(named[:_ALT_MARKERS]) + (f", and {more} more" if more > 0 else "")
     return (text + f" {_plural(len(markers), 'change')} marked as gray lines across the panels, a dense run of them "

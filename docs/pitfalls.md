@@ -89,4 +89,5 @@ found on `ea73276b`), and the polish check measured a different layout from the 
 `figures.settle` lays a figure out until its axes stop moving by a thousandth of a pixel, puts them
 exactly there, and keeps that layout; `render_png` and `polish_problems` both settle first. **A
 figure is settled once**: draw everything before it is first rendered or checked, since a title
-added afterwards gets no room (T12, 2026-12-06).
+added afterwards gets no room. What is kept is each axes' room from the layout, not the box a fixed
+aspect (`imshow`) shrinks it to inside that room, which drawing redoes the same way (T12, 2026-12-06).

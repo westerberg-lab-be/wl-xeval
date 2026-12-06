@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import matplotlib
 import matplotlib.colors as mcolors
+import matplotlib.dates as mdates
 import matplotlib.image
 import numpy as np
 import pytest
@@ -403,3 +404,63 @@ def test_the_polish_check_measures_the_layout_that_is_written():
     checked = [ax.get_position().bounds for ax in fig.get_axes()]
     render_png(fig)
     assert [ax.get_position().bounds for ax in fig.get_axes()] == checked
+
+
+def _days(first: str, count: int, step: int = 1) -> list[float]:
+    start = mdates.datestr2num(first)
+    return [start + step * k for k in range(count)]
+
+
+def test_day_ticks_read_as_plain_dates_with_the_year_once():
+    ticks = figures.DayTicks()
+    assert ticks.format_ticks(_days("2027-01-01", 3, 7)) == ["Jan 1, 2027", "Jan 8", "Jan 15"]
+    assert ticks.format_ticks([*_days("2026-12-25", 2, 7), mdates.datestr2num("2027-01-08")]) == [
+        "Dec 25, 2026", "Jan 1, 2027", "Jan 8"]
+    months = [mdates.datestr2num(day) for day in ("2025-07-01", "2026-01-01", "2026-07-01", "2027-01-01")]
+    assert ticks.format_ticks(months) == ["Jul 2025", "Jan 2026", "Jul", "Jan 2027"]
+    assert ticks.format_ticks([mdates.datestr2num(f"{year}-01-01") for year in (2025, 2026)]) == ["2025", "2026"]
+
+
+def _dated(concise: bool):
+    fig, ax = _axes(5.0, 2.6)
+    ax.plot(_days("2027-01-01", 30), range(30))
+    if concise:
+        locator = mdates.AutoDateLocator()
+        ax.xaxis.set_major_locator(locator)
+        ax.xaxis.set_major_formatter(mdates.ConciseDateFormatter(locator))
+    else:
+        figures.day_axis(ax.xaxis)
+    return fig
+
+
+def test_a_date_axis_writing_an_offset_is_not_polished():
+    assert any("beside its dates" in problem for problem in polish_problems(_dated(concise=True)))
+    assert polish_problems(_dated(concise=False)) == []
+
+
+def _strip(rotation: float):
+    """A panel under a strip of change labels as tall as the labels upright, as the history figure
+    drew it before T12's fix."""
+    fig = new_figure(6.4, 3.4)
+    strip, ax = fig.subplots(2, 1, height_ratios=[0.75, 2.0])
+    strip.set_axis_off()
+    for k, text in enumerate(("Stage", "Config", "Analysis version")):
+        strip.plot([0.2 + 0.3 * k] * 2, [0.0, 0.05])
+        strip.text(0.2 + 0.3 * k, 0.0, text, rotation=rotation, ha="center", va="bottom", fontsize=7.0)
+    ax.plot([0, 1], [0, 1])
+    return fig
+
+
+def _empty(fig) -> list[str]:
+    return [problem for problem in polish_problems(fig) if "stands empty above its axes" in problem]
+
+
+def test_a_figure_standing_empty_above_its_axes_is_not_polished():
+    """Upright labels fill none of the rows they stand in (a column of text leaves each row empty
+    across the figure), so the strip they stand in is empty: about a quarter of the figure."""
+    (upright,) = _empty(_strip(90))
+    assert 0.2 <= int(upright.split("%")[0]) / 100 <= 0.35
+    fig, ax = _axes()
+    ax.set_title("A title above the axes")
+    ax.plot([0, 1], [0, 1])
+    assert polish_problems(fig) == []

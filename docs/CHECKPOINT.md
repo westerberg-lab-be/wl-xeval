@@ -91,7 +91,8 @@ the block `history`, `wlxe rerun`, and figures that render the same bytes every 
   reports (its W1).
 - **The blocks (T7, XE3, T8, T9, T10 and T11)**: `wl_xeval/behavior_summary.py` (percent correct over the answered
   trials and the last 50 answered, the share of each way of not answering, correct rejections, by
-  group and over the session; `answered` and `correct` defaults from wl-xcon's outcome families) and
+  group and over the session; `answered` and `correct` defaults from wl-xcon's outcome families, `abort` no answer
+  by the PI's rule of 2026-12-06) and
   `wl_xeval/outcome_grid.py` (outcomes and percent correct in each cell of condition by target place,
   `needs = {"trials"}`, so it may be declared `online` or `both`: wl-xonline's first live block), and
   `wl_xeval/reaction_times.py` (each answered trial's reaction time from wl-preproc's offline
@@ -100,8 +101,9 @@ the block `history`, `wlxe rerun`, and figures that render the same bytes every 
   slope over a setting, and where the offline and the rig's times disagree; skipped, naming the
   detections the file has, when the declared detector's are absent), and `wl_xeval/staircase.py`
   (the furthest training stage reached and its change from the last report; each staircased stage's
-  path over its stepped trials, its reversals and the median of its last `settle_n` values
-  [@levitt1971transformed]; correct over the stepped trials; whether the full task ran), and
+  path over its stepped trials, its reversals and Levitt's estimate, the mean of reversal-pair midpoints, "not
+  enough reversals" under `min_reversals` [@levitt1971transformed]; correct over the stepped trials; whether the full
+  task ran), and
   `wl_xeval/session_stats.py` (trials, runs, run time and span, the rewarded trials and the fluid
   commanded, not delivered, the PI's rule of 2026-10-18, totalled as wl-xcon totals it, manual
   rewards included, with the trials' and the manual split beside it; the rate; a person's acts on a setting and

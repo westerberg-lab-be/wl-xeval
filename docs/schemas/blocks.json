@@ -92,7 +92,6 @@
               "late_error",
               "correct_reject",
               "false_alarm",
-              "abort",
               "target_break",
               "catch_break"
             ],
@@ -139,7 +138,7 @@
         "title": "Settings",
         "type": "object"
       },
-      "version": 1
+      "version": 2
     },
     {
       "metrics": {
@@ -401,7 +400,6 @@
               "late_error",
               "correct_reject",
               "false_alarm",
-              "abort",
               "target_break",
               "catch_break"
             ],
@@ -437,7 +435,7 @@
         "title": "Settings",
         "type": "object"
       },
-      "version": 1
+      "version": 2
     },
     {
       "metrics": {
@@ -743,7 +741,7 @@
         },
         "settled_value": {
           "count": "n_stepped_last",
-          "description": "The median value of the last `settle_n` stepped trials of the last staircased stage.",
+          "description": "Levitt's estimate in the last staircased stage: the mean of the midpoints of pairs of reversals, the first `skip_reversals` left out; null under `min_reversals` reversals.",
           "flaggable": true,
           "unit": "setting's unit"
         },
@@ -790,11 +788,18 @@
             "title": "Full Value",
             "type": "string"
           },
-          "settle_n": {
-            "default": 20,
-            "description": "The last stepped trials of the last staircased stage whose values' median is the settled value. The builder's default, not a decision of the PI's.",
+          "min_reversals": {
+            "default": 6,
+            "description": "The fewest reversals, the skipped ones included, with which the settled value is given; with fewer, it is not given (not enough reversals). An engineering default, not a decision of the PI's: Levitt recommends testing until at least six or eight reversals are obtained [@levitt1971transformed, p. 469, Sec. II.A], and six is the lower.",
             "minimum": 1,
-            "title": "Settle N",
+            "title": "Min Reversals",
+            "type": "integer"
+          },
+          "skip_reversals": {
+            "default": 2,
+            "description": "The first reversals left out of the settled value. An engineering default, not a decision of the PI's: the first reversals are made on the way from the level a stage starts at, so they say more about the start than about where the staircase settles; two keep the pairs a peak and a valley each, as an even number of runs does, which Levitt recommends to reduce estimation bias [@levitt1971transformed, p. 470].",
+            "minimum": 0,
+            "title": "Skip Reversals",
             "type": "integer"
           },
           "stages": {
@@ -821,7 +826,7 @@
         "title": "Settings",
         "type": "object"
       },
-      "version": 1
+      "version": 2
     }
   ],
   "schema": "wl-xeval/blocks/1"

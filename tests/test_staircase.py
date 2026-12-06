@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 import json
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -27,7 +28,7 @@ from wl_xeval.figures import MAGENTA, NAVY, polish_problems
 from wl_xeval.past import Past, PastSession
 from wl_xeval.report import BlockNumbers, DeclarationRef, ReportManifest, TaskReport, WlXeval, dump
 from wl_xeval.sim import SimTrial
-from wl_xeval.staircase import Staircase, reversals
+from wl_xeval.staircase import Staircase, reversal_points, reversals, settled
 from wl_xeval.table import Table
 
 FIXTURES = Path(__file__).parent / "fixtures" / "sessions"
@@ -36,9 +37,13 @@ REFERENCE_WH = FIXTURES / "reference-wh-dws0" / "sessions" / "2026-12-05_01"
 POPOUT = FIXTURES / "popout-standard" / "sessions" / "2027-01-14_01"
 FUZZ = sorted((FIXTURES / "fuzz").iterdir())
 
-#: The pop-out's stages and staircases, as its declaration proposes them (the plan's Task 13).
+#: The pop-out's stages, and a staircase in each of its last two: Fade-in's, as its declaration has
+#: it, and one on Crowd's set size, as its first proposal had it (the plan's Task 13; the PI took it
+#: away on 2026-12-06), kept here as a stepped stage of whole numbers.
 STAGES = ("Alone", "Fade-in", "Crowd")
 VARIABLES = {"Fade-in": "distractor_fraction", "Crowd": "set_size"}
+#: A path with six reversals, each level a peak or a valley at least once: 6 and 5, 7 and 6, 8 and 7.
+TURNING = [4, 5, 6, 5, 6, 7, 6, 7, 8, 7, 8]
 WHEN = dt.datetime(2027, 1, 14, 12, tzinfo=dt.timezone.utc)
 
 
@@ -76,6 +81,19 @@ def _crowd(values, outcomes, stepped=1, block_type="Crowd", setting="set_size"):
             for value, outcome in zip(values, outcomes, strict=True)]
 
 
+def _turns(values):
+    """The test's own reversal values: the value before each move the other way from the last."""
+    turns, last = [], 0
+    for before, after in zip(values, values[1:]):
+        step = (after > before) - (after < before)
+        if step == 0:
+            continue
+        if last and step != last:
+            turns.append(before)
+        last = step
+    return turns
+
+
 def _directions_changed(values):
     """The test's own count: each time the value moves the other way from its last move."""
     count, last = 0, 0
@@ -96,10 +114,16 @@ OUTCOMES = (["correct"] * 6 + ["wrong_target"] + ["correct"] * 3 + ["no_response
 def test_it_is_registered_and_keeps_the_interface():
     assert blocks.BLOCKS["staircase"] is Staircase
     assert blocks.block_problems(Staircase) == []
-    assert (Staircase.name, Staircase.version, Staircase.needs) == ("staircase", 1, frozenset({"trials"}))
+    assert (Staircase.name, Staircase.version, Staircase.needs) == ("staircase", 2, frozenset({"trials"}))
     settings = Staircase.Settings(stages=("Alone",))
-    assert settings.model_dump() == {"stages": ("Alone",), "variables": {}, "settle_n": 20, "correct": ("correct",),
-                                     "full_value": "full"}
+    assert settings.model_dump() == {"stages": ("Alone",), "variables": {}, "skip_reversals": 2, "min_reversals": 6,
+                                     "correct": ("correct",), "full_value": "full"}
+    # Each default carries its reason, and Levitt's page for it.
+    fields = Staircase.Settings.model_fields
+    assert "engineering default" in fields["skip_reversals"].description
+    assert "p. 470" in fields["skip_reversals"].description
+    assert "at least six or eight reversals" in fields["min_reversals"].description
+    assert "p. 469, Sec. II.A" in fields["min_reversals"].description
     assert {key: (metric.unit, metric.flaggable, metric.count) for key, metric in Staircase.metrics.items()} == {
         "stage_reached": ("stage", False, None),
         "stage_hardest_value": ("setting's unit", True, "n_stepped_last"),
@@ -110,7 +134,9 @@ def test_it_is_registered_and_keeps_the_interface():
         "n_stepped": ("trials", False, None),
         "full_task": ("0 or 1", False, None),
         "stage_change_from_last": ("stages", False, None)}
-    for refused in ({}, {"stages": ()}, {"stages": ("Alone",), "settle_n": 0}, {"stages": ("Alone",), "extra": 1}):
+    for refused in ({}, {"stages": ()}, {"stages": ("Alone",), "skip_reversals": -1},
+                    {"stages": ("Alone",), "min_reversals": 0}, {"stages": ("Alone",), "settle_n": 20},
+                    {"stages": ("Alone",), "extra": 1}):
         with pytest.raises(ValidationError):
             Staircase.Settings(**refused)
 
@@ -139,17 +165,49 @@ def test_reversals_are_changes_of_direction_with_steps_of_no_change_passed_over(
     assert reversals([]) == reversals([4]) == reversals([4, 4, 4]) == 0
 
 
-def test_settled_is_the_median_of_the_last_n():
-    values = list(range(1, 31))
-    task = _slice(sim.synthetic_session(_crowd(values, ["correct"] * 30)))
-    assert _run(task).metrics["settled_value"] == 20.5  # 11 to 30
-    assert _run(task, settle_n=5).metrics["settled_value"] == 28.0  # 26 to 30
-    assert _run(task, settle_n=1).metrics["settled_value"] == 30.0
-    assert _run(task, settle_n=100).metrics["settled_value"] == 15.5  # fewer than settle_n: all of them
-    # An even count takes the mean of the middle two, an odd one the middle.
-    odd = _slice(sim.synthetic_session(_crowd([4, 9, 5], ["correct"] * 3)))
-    assert _run(odd).metrics["settled_value"] == 5.0
-    assert _run(odd).metrics["n_stepped_last"] == 3
+def test_reversal_points_are_the_peaks_and_valleys_at_the_last_trial_of_each():
+    assert reversal_points(TURNING) == [(2, 6), (3, 5), (5, 7), (6, 6), (8, 8), (9, 7)]
+    assert [value for _, value in reversal_points(TURNING)] == _turns(TURNING)
+    # A level held for several trials turns at its last trial.
+    assert reversal_points([4, 5, 5, 5, 4]) == [(3, 5)]
+    assert reversal_points([7, 6, 6, 7, 7, 6]) == [(2, 6), (4, 7)]
+    assert reversal_points([]) == reversal_points([4]) == reversal_points([4, 5, 6]) == []
+
+
+def test_settled_is_levitts_mean_of_reversal_midpoints():
+    """[@levitt1971transformed]: the peaks and valleys averaged in pairs, the first left out (the
+    defaults: two left out, six needed); never the median of the last trials (6 here)."""
+    assert settled(TURNING, 2, 6) == (7.0, None)  # (7 + 6) / 2 and (8 + 7) / 2
+    assert settled(TURNING, 0, 6) == (6.5, None)  # (6 + 5), (7 + 6), (8 + 7), halved, averaged
+    assert settled(TURNING, 1, 1) == (6.5, None)  # 5 7 6 8, the unpaired last 7 left out
+    assert settled(TURNING, 4, 1) == (7.5, None)  # 8 and 7
+    task = _slice(sim.synthetic_session(_crowd(TURNING, ["correct"] * len(TURNING))))
+    result = _run(task)
+    assert (result.metrics["settled_value"], result.metrics["reversals"]) == (7.0, 6)
+    assert result.notes == ()
+    assert _run(task, skip_reversals=0).metrics["settled_value"] == 6.5
+    assert result.metrics["settled_value"] != float(np.median(TURNING))
+
+
+def test_with_too_few_reversals_the_value_is_not_given_and_a_note_says_so():
+    five = TURNING[:-1]  # five reversals: 6, 5, 7, 6, 8
+    value, why = settled(five, 2, 6)
+    assert math.isnan(value) and why == "not enough reversals: 5, and the estimate needs at least 6"
+    assert settled(five, 2, 5) == (6.5, None)  # 7 and 6; the unpaired 8 left out
+    # Enough reversals, but none left paired after the skipped ones.
+    value, why = settled(five, 4, 5)
+    assert math.isnan(value) and why == "not enough reversals: 5, and the estimate needs at least 6"
+    value, why = settled([4, 5, 6, 7], 0, 1)
+    assert math.isnan(value) and why == "not enough reversals: 0, and the estimate needs at least 2"
+    task = _slice(sim.synthetic_session(_crowd(five, ["correct"] * len(five))))
+    result = _run(task)
+    assert math.isnan(result.metrics["settled_value"])
+    assert result.metrics["reversals"] == 5 and result.metrics["n_stepped_last"] == len(five)
+    assert result.notes == ("settled_value: stage 'Crowd': not enough reversals: 5, and the estimate needs at "
+                            "least 6",)
+    (crowd,) = [row for row in result.tables["per_stage"].rows() if row["block_type"] == "Crowd"]
+    assert crowd["settled_value"] is None  # a table row reads NaN as missing
+    assert _run(task, min_reversals=5).metrics["settled_value"] == 6.5
 
 
 def test_unstepped_trials_are_left_out_of_the_path_and_the_rate():
@@ -164,7 +222,8 @@ def test_unstepped_trials_are_left_out_of_the_path_and_the_rate():
     assert result.metrics["n_stepped"] == 6
     assert result.metrics["percent_correct_stepped"] == pytest.approx(5 / 6)
     assert result.metrics["n_stepped_last"] == 6
-    assert result.metrics["settled_value"] == 4.5  # 4, 4, 4, 5, 5, 6, not the 9s or the 7
+    assert result.metrics["reversals"] == 0  # 4, 4, 4, 5, 5, 6, not the 9s or the 7
+    assert math.isnan(result.metrics["settled_value"])
     assert result.metrics["stage_hardest_value"] == 6.0
     # No stepped trial at all: nothing to rate.
     none = _run(_slice(sim.synthetic_session(_crowd([4, 5], ["correct", "abort"], stepped=0))))
@@ -172,7 +231,7 @@ def test_unstepped_trials_are_left_out_of_the_path_and_the_rate():
     assert none.tables["path"].rows() == []
 
 
-def _past(*stages, version=1, block="staircase"):
+def _past(*stages, version=Staircase.version, block="staircase"):
     """Earlier sessions, a day apart before `WHEN`, each reaching `stages[k]`."""
     sessions = []
     for day, stage in enumerate(stages):
@@ -198,7 +257,7 @@ def test_stage_reached_and_change_from_last():
     assert _run(task, _past(1)).metrics["stage_change_from_last"] == 1
     # The last past session counts, not the furthest; another block's or version's numbers do not.
     assert _run(task, _past(2, 2, 0)).metrics["stage_change_from_last"] == 2
-    assert _run(task, _past(0, version=2)).metrics["stage_change_from_last"] is None
+    assert _run(task, _past(0, version=1)).metrics["stage_change_from_last"] is None
     assert _run(task, _past(0, block="other")).metrics["stage_change_from_last"] is None
     # A session that fell back to Fade-in still reached Crowd.
     fell = _slice(sim.synthetic_session(_stages("Alone", "Crowd", "Fade-in")))
@@ -237,20 +296,20 @@ def test_full_task_is_marked():
 
 def test_per_stage_follows_the_stages():
     trials = (_stages("Alone", "Alone")
-              + _crowd([0.1, 0.1, 0.1, 0.2, 0.1], ["correct"] * 3 + ["wrong_target", "correct"], block_type="Fade-in",
+              + _crowd([0.1, 0.2, 0.1, 0.2, 0.2], ["correct"] * 3 + ["wrong_target", "correct"], block_type="Fade-in",
                        setting="distractor_fraction")
-              + _crowd([4, 4, 4, 5, 5], ["correct"] * 3 + ["correct", "correct"]))
-    result = _run(_slice(sim.synthetic_session(trials)), settle_n=2)
+              + _crowd([4, 5, 4, 5, 4], ["correct"] * 3 + ["correct", "correct"]))
+    result = _run(_slice(sim.synthetic_session(trials)), skip_reversals=0, min_reversals=1)
     assert result.tables["per_stage"].rows() == [
         {"block_type": "Alone", "n": 2, "n_stepped": 0, "first_value": None, "last_value": None,
          "settled_value": None, "reversals": None},
-        {"block_type": "Fade-in", "n": 5, "n_stepped": 5, "first_value": 0.1, "last_value": 0.1,
-         "settled_value": pytest.approx(0.15), "reversals": 1},
-        {"block_type": "Crowd", "n": 5, "n_stepped": 5, "first_value": 4.0, "last_value": 5.0,
-         "settled_value": 5.0, "reversals": 0}]
+        {"block_type": "Fade-in", "n": 5, "n_stepped": 5, "first_value": 0.1, "last_value": 0.2,
+         "settled_value": pytest.approx(0.15), "reversals": 2},
+        {"block_type": "Crowd", "n": 5, "n_stepped": 5, "first_value": 4.0, "last_value": 4.0,
+         "settled_value": 4.5, "reversals": 3}]
     assert [type(row["reversals"]) for row in result.tables["per_stage"].rows()] == [type(None), int, int]
     # The metrics are the last staircased stage's: Crowd.
-    assert (result.metrics["settled_value"], result.metrics["stage_hardest_value"]) == (5.0, 5.0)
+    assert (result.metrics["settled_value"], result.metrics["stage_hardest_value"]) == (4.5, 4.0)
     assert (result.metrics["n_stepped_last"], result.metrics["n_stepped"]) == (5, 10)
     # A stage never reached keeps its row, empty.
     alone = _run(_slice(sim.synthetic_session(_stages("Alone")))).tables["per_stage"].rows()
@@ -262,8 +321,11 @@ def test_the_last_staircased_stage_is_the_furthest_with_a_value():
     # Crowd reached, then a fall back to Fade-in: the metrics stay Crowd's, the furthest stage.
     trials = (_crowd([4, 5, 6], ["correct"] * 3)
               + _crowd([0.3, 0.2], ["wrong_target", "correct"], block_type="Fade-in", setting="distractor_fraction"))
-    result = _run(_slice(sim.synthetic_session(trials)))
-    assert (result.metrics["stage_hardest_value"], result.metrics["settled_value"]) == (6.0, 5.0)
+    result = _run(_slice(sim.synthetic_session(trials)), skip_reversals=0, min_reversals=1)
+    assert result.metrics["stage_hardest_value"] == 6.0
+    assert math.isnan(result.metrics["settled_value"])  # Crowd's 4, 5, 6 never turned
+    assert result.notes == ("settled_value: stage 'Crowd': not enough reversals: 0, and the estimate needs at "
+                            "least 2",)
     assert (result.metrics["n_stepped_last"], result.metrics["n_stepped"]) == (3, 5)
     # Crowd reached with no stepped trial yet: Fade-in's staircase is the last one that ran.
     trials = (_crowd([0.3, 0.4], ["correct"] * 2, block_type="Fade-in", setting="distractor_fraction")
@@ -302,6 +364,7 @@ def test_what_cannot_be_read_is_noted_not_raised():
         "variables: 'Elsewhere' is not one of the stages, so its staircase is not read",
         "variables: stage 'Fade-in' has setting 'distractor_fraction' that is not a number, so its path holds no "
         "values",
+        "settled_value: stage 'Crowd': not enough reversals: 0, and the estimate needs at least 6",
     )
     assert [row["value"] for row in result.tables["path"].rows()] == [4, 5, None, None]
     # Alone has no stepped trial, so its missing setting is not noted; a stepped stage's is.
@@ -347,7 +410,8 @@ def test_reports_through_the_runner_and_reads_the_last_report(tmp_path):
     numbers = json.loads(text)
     assert numbers["metrics"]["stage_reached"] == 2
     assert numbers["metrics"]["stage_change_from_last"] == 1
-    assert numbers["metrics"]["settled_value"] == 4.5
+    assert numbers["metrics"]["settled_value"] is None  # 4 and 5: no reversal, written null
+    assert "settled_value: stage 'Crowd': not enough reversals: 0, and the estimate needs at least 6" in text
     assert sorted(path.name for path in (written / "sim_task" / "staircase").iterdir()) == [
         "numbers.json", "path.png", "stages_over_sessions.png"]
     assert '"value":4.0' in text
@@ -425,19 +489,32 @@ def test_the_path_is_one_panel_a_staircased_stage_correct_in_magenta():
     (step,) = [line for line in crowd.lines if line.get_drawstyle() == "steps-post"]
     assert list(step.get_ydata()) == [4.0, 4.0, 5.0]
     texts = [text.get_text() for text in figure.figure.legends[0].get_texts()]
-    assert texts == ["Correct", "Not correct", "Settled: median of the last 20"]
+    assert texts == ["Correct", "Not correct", "Not settled: not enough reversals"]
+    assert [line for line in crowd.lines if line.get_drawstyle() != "steps-post"] == []
+    assert "no settled value: not enough reversals: 0" in figure.alt
     # The legend sits under the panels and their trial axis, never above a panel's title.
     renderer = figure.figure.canvas.get_renderer()
     figure.figure.draw(renderer)
     legend = figure.figure.legends[0].get_window_extent(renderer)
     assert all(legend.y1 <= ax.get_tightbbox(renderer).y0 for ax in figure.figure.get_axes())
-    (settled,) = [line for line in crowd.lines if line.get_drawstyle() != "steps-post"]
-    assert list(settled.get_ydata()) == [4.0, 4.0]
     assert figure.title == "Staircase path, by stage"
-    # The settled line runs over the trials it is the median of.
-    two = _run(_slice(sim.synthetic_session(trials)), settle_n=2).figures[0].figure.get_axes()[1]
-    (settled,) = [line for line in two.lines if line.get_drawstyle() != "steps-post"]
-    assert (list(settled.get_xdata()), list(settled.get_ydata())) == ([4.0, 5.0], [4.5, 4.5])
+    # Settled: the line runs at Levitt's estimate from the first reversal it averages to the last.
+    turning = (_crowd([0.1, 0.2], ["correct", "wrong_target"], block_type="Fade-in", setting="distractor_fraction")
+               + _crowd(TURNING, ["correct"] * len(TURNING)))
+    figure = _run(_slice(sim.synthetic_session(turning))).figures[0]
+    crowd = figure.figure.get_axes()[1]
+    (line,) = [line for line in crowd.lines if line.get_drawstyle() != "steps-post"]
+    # Crowd's trials are 3 to 13; its kept reversals are its 6th, 7th, 9th and 10th values.
+    assert (list(line.get_xdata()), list(line.get_ydata())) == ([8.0, 12.0], [7.0, 7.0])
+    texts = [text.get_text() for text in figure.figure.legends[0].get_texts()]
+    assert texts == ["Correct", "Not correct", "Settled: mean of reversal midpoints"]
+    assert "settled value, 7, the mean of the midpoints of 2 pairs of reversals (the first 2 left out)" in figure.alt
+    # An unpaired last reversal is left out of the line as it is of the value: five reversals, 7 and 6 kept.
+    five = (_crowd([0.1, 0.2], ["correct", "wrong_target"], block_type="Fade-in", setting="distractor_fraction")
+            + _crowd(TURNING[:-1], ["correct"] * (len(TURNING) - 1)))
+    crowd = _run(_slice(sim.synthetic_session(five)), min_reversals=5).figures[0].figure.get_axes()[1]
+    (line,) = [line for line in crowd.lines if line.get_drawstyle() != "steps-post"]
+    assert (list(line.get_xdata()), list(line.get_ydata())) == ([8.0, 9.0], [6.5, 6.5])
 
 
 def test_with_no_staircase_the_path_says_so():
@@ -476,7 +553,9 @@ def test_every_number_written_is_plain_json():
     rows = json.loads(text)["tables"]["path"]
     assert {type(row["correct"]) for row in rows} == {bool}
     assert {type(row["stepped"]) for row in rows} == {int}
-    assert np.isclose(json.loads(text)["metrics"]["settled_value"], np.median(values[-20:]))
+    turns = _turns(values)[2:6]  # six reversals: the first two left out, two pairs kept
+    assert len(_turns(values)) == 6
+    assert np.isclose(json.loads(text)["metrics"]["settled_value"], sum(turns) / 4)
 
 
 def test_whole_values_and_sessions_tick_in_whole_numbers():
@@ -508,21 +587,22 @@ def test_the_path_is_in_trial_order_whatever_the_rows_order():
     assert (result.metrics["stage_hardest_value"], result.metrics["reversals"]) == (5.0, 1)
 
 
-def test_a_missing_value_is_left_out_of_the_settled_median_and_the_rate_counts_the_declared_correct():
+def test_a_missing_value_is_left_out_of_the_reversals_and_the_rate_counts_the_declared_correct():
     trials = (_crowd([4, 5], ["correct", "early_response"])
               + [SimTrial("wrong_target", block_type="Crowd", stepped=1)]  # its line carries no set size
-              + _crowd([6], ["correct"]) + _crowd([9], ["early_response"], stepped=0))
-    result = _run(_slice(sim.synthetic_session(trials)), settle_n=2)
-    assert result.metrics["settled_value"] == 6.0  # the last two stepped trials: no value and 6
-    assert [row["value"] for row in result.tables["path"].rows()] == [4, 5, None, 6]
-    assert result.metrics["percent_correct_stepped"] == 0.5
-    # The settled line runs over the last two stepped trials that have a value: trial 4 alone.
+              + _crowd([4, 5], ["correct", "correct"]) + _crowd([9], ["early_response"], stepped=0))
+    result = _run(_slice(sim.synthetic_session(trials)), skip_reversals=0, min_reversals=1)
+    assert result.metrics["settled_value"] == 4.5  # 4, 5, 4, 5: reversals at 5 and 4
+    assert result.metrics["reversals"] == 2
+    assert [row["value"] for row in result.tables["path"].rows()] == [4, 5, None, 4, 5]
+    assert result.metrics["percent_correct_stepped"] == 0.6
+    # The settled line runs from the first reversal (trial 2) to the last (trial 4), past trial 3.
     (ax,) = result.figures[0].figure.get_axes()
-    (settled,) = [line for line in ax.lines if line.get_drawstyle() != "steps-post"]
-    assert list(settled.get_xdata()) == [4.0, 4.0]
+    (line,) = [line for line in ax.lines if line.get_drawstyle() != "steps-post"]
+    assert list(line.get_xdata()) == [2.0, 4.0]
     widened = _run(_slice(sim.synthetic_session(trials)), correct=("correct", "early_response"))
-    assert widened.metrics["percent_correct_stepped"] == 0.75
-    assert [row["correct"] for row in widened.tables["path"].rows()] == [True, True, False, True]
+    assert widened.metrics["percent_correct_stepped"] == 0.8
+    assert [row["correct"] for row in widened.tables["path"].rows()] == [True, True, False, True, True]
 
 
 def test_a_true_or_false_setting_is_no_number_and_an_unstepped_stage_is_not_noted():

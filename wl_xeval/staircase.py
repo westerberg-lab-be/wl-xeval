@@ -17,11 +17,26 @@ say (`-1`), moved nothing; they are left out of the path, the rate and every sta
 
 **The last staircased stage** is the furthest of `stages` that names a setting in `variables` and
 holds a stepped trial with a value. Its numbers are the session's: the value at its last stepped
-trial (`stage_hardest_value`), the median of its last `settle_n` stepped trials' values
-(`settled_value`, over fewer when it has fewer, its count `n_stepped_last`), and its reversals.
-After a fall back, that is still the furthest stage's staircase, where the animal's hardest work
-was. These are the plan's definitions; the median of the last trials is the plan's estimate of
-where a staircase sits, not Levitt's mean of reversal midpoints.
+trial (`stage_hardest_value`), its settled value (`settled_value`, below), its stepped trials'
+count (`n_stepped_last`) and its reversals. After a fall back, that is still the furthest stage's
+staircase, where the animal's hardest work was.
+
+**The settled value is Levitt's estimate** (the decision, in the form of wl-xcon's
+`docs/references/decisions.md`):
+- *Decided:* 2026-12-06, the PI, answering wl-xeval's Task 13: Levitt's estimate, over the median
+  of the last stepped trials the plan had, and "not enough reversals" when the staircase has not
+  turned often enough.
+- *Where:* `settled` here (`settled_value`, and `per_stage`'s `settled_value`).
+- *Basis:* PI decision, on the method's own estimate [@levitt1971transformed]: the peaks and
+  valleys of the runs (a run: steps in one direction only) are averaged, an even number of them,
+  "equivalent to taking the midpoint of every second run" (p. 470, Sec. II.A, after Wetherill
+  1963), and with a transformed rule "the midpoint of a run is an estimate of the 50% point of the
+  transformed response curve" (p. 472, Sec. II.B), near 79% correct for three-down, one-up. So
+  the value is the mean of the midpoints of pairs of reversals, the first `skip_reversals` left
+  out and an unpaired last one with them. With fewer than `min_reversals` reversals, or no pair
+  left, it is NaN, written null, with a note saying "not enough reversals", never the median of
+  the last trials in its place. `skip_reversals` (2) and `min_reversals` (6) are engineering
+  defaults, each with its reason in its setting's description.
 
 **A reversal is a change in the direction the value moved**, a step of no change passed over
 [@levitt1971transformed]: a transformed up-down staircase converges where a "down" sequence has
@@ -47,6 +62,7 @@ functions that import `figures` when they are called.
 from __future__ import annotations
 
 import dataclasses
+import math
 import numbers
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
@@ -63,18 +79,43 @@ if TYPE_CHECKING:
     from wl_xeval.past import Past
     from wl_xeval.session import TaskSlice
 
-__all__ = ["Staircase", "reversals"]
+__all__ = ["Staircase", "reversal_points", "reversals", "settled"]
 
 
 def _builders(text: str) -> str:
     return f"{text} The builder's default, not a decision of the PI's."
 
 
+def reversal_points(values: Sequence[float]) -> list[tuple[int, float]]:
+    """Each change of direction in `values`, a step of no change passed over
+    [@levitt1971transformed]: the index of the last value before the staircase turned, and that
+    value, a peak or a valley."""
+    # The index of each value that differs from the one before it (the first value too), and the
+    # index of the last value of each level's stay.
+    starts = [index for index in range(len(values)) if index == 0 or values[index] != values[index - 1]]
+    ends = [*(start - 1 for start in starts[1:]), len(values) - 1]
+    levels = [values[start] for start in starts]
+    return [(ends[k], levels[k]) for k in range(1, len(levels) - 1)
+            if (levels[k] > levels[k - 1]) != (levels[k + 1] > levels[k])]
+
+
 def reversals(values: Sequence[float]) -> int:
     """The changes of direction in `values`, a step of no change passed over
     [@levitt1971transformed]."""
-    steps = [after - before for before, after in zip(values, values[1:]) if after != before]
-    return sum(1 for first, second in zip(steps, steps[1:]) if (first > 0) != (second > 0))
+    return len(reversal_points(values))
+
+
+def settled(values: Sequence[float], skip_reversals: int, min_reversals: int) -> tuple[float, str | None]:
+    """Levitt's estimate over `values` [@levitt1971transformed, pp. 470, 472]: the mean of the
+    midpoints of pairs of reversals, the first `skip_reversals` left out and an unpaired last one
+    too; NaN, with the reason, under `min_reversals` reversals or with no pair left."""
+    points = reversal_points(values)
+    kept = points[skip_reversals:]
+    kept = kept[:len(kept) - len(kept) % 2]
+    if len(points) < min_reversals or not kept:
+        return math.nan, (f"not enough reversals: {len(points)}, and the estimate needs at least "
+                          f"{max(min_reversals, skip_reversals + 2)}")
+    return math.fsum(value for _, value in kept) / len(kept), None
 
 
 def _number(value: object) -> bool:
@@ -97,10 +138,21 @@ class _Stage:
     def found(self) -> np.ndarray:
         return self.values[np.isfinite(self.values)]
 
-    def settled(self, settle_n: int) -> float | None:
-        last = self.values[-settle_n:]
-        last = last[np.isfinite(last)]
-        return float(np.median(last)) if last.size else None
+    @property
+    def found_ids(self) -> np.ndarray:
+        return self.ids[np.isfinite(self.values)]
+
+    def settled(self, settings: BaseModel) -> tuple[float, str | None]:
+        return settled(list(self.found), settings.skip_reversals, settings.min_reversals)
+
+    def used(self, settings: BaseModel) -> np.ndarray:
+        """The trial ids of the reversals the settled value averages, empty where there is none."""
+        value, _ = self.settled(settings)
+        if math.isnan(value):
+            return np.array([], dtype=float)
+        kept = reversal_points(list(self.found))[settings.skip_reversals:]
+        kept = kept[:len(kept) - len(kept) % 2]
+        return self.found_ids[[index for index, _ in kept]].astype(float)
 
 
 class Staircase:
@@ -108,7 +160,9 @@ class Staircase:
     last one settled, its reversals, the rate correct on stepped trials, and the full task."""
 
     name = "staircase"
-    version = 1
+    #: 2 since `settled_value` became Levitt's estimate (the PI, 2026-12-06), the median of the
+    #: last `settle_n` stepped trials before.
+    version = 2
     needs = frozenset({"trials"})
 
     class Settings(BaseModel):
@@ -119,8 +173,17 @@ class Staircase:
         variables: dict[str, str] = Field(default_factory=dict, description=(
             "Each staircased stage's block type, and the task setting its staircase steps, by the setting's own "
             "name."))
-        settle_n: int = Field(default=20, ge=1, description=_builders(
-            "The last stepped trials of the last staircased stage whose values' median is the settled value."))
+        skip_reversals: int = Field(default=2, ge=0, description=(
+            "The first reversals left out of the settled value. An engineering default, not a decision of the "
+            "PI's: the first reversals are made on the way from the level a stage starts at, so they say more "
+            "about the start than about where the staircase settles; two keep the pairs a peak and a valley "
+            "each, as an even number of runs does, which Levitt recommends to reduce estimation bias "
+            "[@levitt1971transformed, p. 470]."))
+        min_reversals: int = Field(default=6, ge=1, description=(
+            "The fewest reversals, the skipped ones included, with which the settled value is given; with "
+            "fewer, it is not given (not enough reversals). An engineering default, not a decision of the "
+            "PI's: Levitt recommends testing until at least six or eight reversals are obtained "
+            "[@levitt1971transformed, p. 469, Sec. II.A], and six is the lower."))
         correct: tuple[str, ...] = Field(default=("correct",), description=(
             "The outcomes that are a staircase's success: wl-xcon's TSK-33, the PI's (correct is success)."))
         full_value: str = Field(default="full", description=(
@@ -131,8 +194,10 @@ class Staircase:
                                 flaggable=False),
         "stage_hardest_value": Metric("setting's unit", "The setting's value at the last stepped trial of the last "
                                                         "staircased stage.", count="n_stepped_last"),
-        "settled_value": Metric("setting's unit", "The median value of the last `settle_n` stepped trials of the "
-                                                  "last staircased stage.", count="n_stepped_last"),
+        "settled_value": Metric("setting's unit", "Levitt's estimate in the last staircased stage: the mean of the "
+                                                  "midpoints of pairs of reversals, the first `skip_reversals` left "
+                                                  "out; null under `min_reversals` reversals.",
+                                count="n_stepped_last"),
         "n_stepped_last": Metric("trials", "The stepped trials of the last staircased stage.", flaggable=False),
         "reversals": Metric("reversals", "The changes of direction in the last staircased stage's path.",
                             count="n_stepped_last"),
@@ -177,12 +242,15 @@ class Staircase:
         staircased = [stage for stage in stages if stage.found.size]
         last = staircased[-1] if staircased else None
         n_stepped = int(stepped.sum())
+        settled_value, why = last.settled(settings) if last else (None, None)
+        if why:
+            notes.append(f"settled_value: stage {last.name!r}: {why}")
         earlier = past.values(f"{self.name}.stage_reached", self.version, task.session.identity.session_datetime)
         shaping = np.asarray(trials["shaping"], dtype=object)
         metrics = {
             "stage_reached": stage_reached,
             "stage_hardest_value": float(last.found[-1]) if last else None,
-            "settled_value": last.settled(settings.settle_n) if last else None,
+            "settled_value": settled_value,
             "n_stepped_last": len(last.values) if last else 0,
             "reversals": reversals(list(last.found)) if last else None,
             "percent_correct_stepped": fraction(int((correct & stepped).sum()), n_stepped),
@@ -199,7 +267,7 @@ class Staircase:
                       "correct": correct[stepped]})
         summaries = [{"block_type": stage.name, "n": stage.n, "n_stepped": len(stage.values),
                       **({"first_value": float(stage.found[0]), "last_value": float(stage.found[-1]),
-                          "settled_value": stage.settled(settings.settle_n),
+                          "settled_value": stage.settled(settings)[0],
                           "reversals": reversals(list(stage.found))}
                          if stage.found.size else {})} for stage in stages]
         columns = ("block_type", "n", "n_stepped", "first_value", "last_value", "settled_value", "reversals")
@@ -207,7 +275,7 @@ class Staircase:
         per_stage = Table({name: _objects([row.get(name) for row in summaries]) if name == "reversals"
                            else [row.get(name) for row in summaries] for name in columns})
         past_stages = [value for _, value in earlier]
-        figures = (_path(staircased, settings.settle_n), _over_sessions(settings.stages, past_stages, stage_reached))
+        figures = (_path(staircased, settings), _over_sessions(settings.stages, past_stages, stage_reached))
         return BlockResult(metrics=metrics, tables={"path": path, "per_stage": per_stage}, figures=figures,
                            notes=tuple(notes))
 
@@ -236,11 +304,12 @@ def _values(task: TaskSlice, stage: str, variable: str, stepped: np.ndarray) -> 
     return values, [f"variables: stage {stage!r} has no setting {variable!r}, so its path holds no values"]
 
 
-def _path(staircased: list[_Stage], settle_n: int) -> Figure:
+def _path(staircased: list[_Stage], settings: BaseModel) -> Figure:
     """One panel a staircased stage, top down in the stages' order, sharing the trial axis: the value
     over the stage's stepped trials as a step line, each trial a dot, correct in magenta (the one
-    accent) and not correct open in navy, and the last stage's settled value dashed over the trials
-    it is the median of."""
+    accent) and not correct open in navy, and the last stage's settled value, Levitt's estimate,
+    dashed from the first reversal it averages to the last; with not enough reversals, no line, and
+    the legend and the alt text say so."""
     from matplotlib.lines import Line2D
     from matplotlib.ticker import MaxNLocator
 
@@ -273,11 +342,11 @@ def _path(staircased: list[_Stage], settle_n: int) -> Figure:
             # A setting of whole numbers (the set size) is shown in whole numbers only.
             ax.yaxis.set_major_locator(MaxNLocator(integer=True, min_n_ticks=1))
     last = staircased[-1]
-    tail = last.values[-settle_n:]
-    tail_ids = last.ids[-settle_n:][np.isfinite(tail)].astype(float)
-    settled = last.settled(settle_n)
-    axes[-1].plot([tail_ids[0], tail_ids[-1]], [settled, settled], color=TEAL_ON_PAPER, linewidth=1.0,
-                  linestyle=(0, (3.0, 2.0)), zorder=4)
+    value, why = last.settled(settings)
+    used = last.used(settings)
+    if used.size:
+        axes[-1].plot([used[0], used[-1]], [value, value], color=TEAL_ON_PAPER, linewidth=1.0,
+                      linestyle=(0, (3.0, 2.0)), zorder=4)
     axes[-1].set_xlabel("Trial")
     first = min(float(stage.ids[0]) for stage in staircased)
     final = max(float(stage.ids[-1]) for stage in staircased)
@@ -285,15 +354,25 @@ def _path(staircased: list[_Stage], settle_n: int) -> Figure:
     axes[-1].xaxis.set_major_locator(MaxNLocator(integer=True, min_n_ticks=1))
     handles = [Line2D([], [], linestyle="none", marker="o", markersize=4, color=MAGENTA, markeredgewidth=0),
                Line2D([], [], linestyle="none", marker="o", markersize=4, markerfacecolor="none",
-                      markeredgecolor=NAVY, markeredgewidth=0.8),
-               Line2D([], [], color=TEAL_ON_PAPER, linewidth=1.0, linestyle=(0, (3.0, 2.0)))]
-    fig.legend(handles, ["Correct", "Not correct", f"Settled: median of the last {settle_n}"], loc="outside lower center",
-               ncols=3, frameon=False, handlelength=2.0)
+                      markeredgecolor=NAVY, markeredgewidth=0.8)]
+    texts = ["Correct", "Not correct"]
+    if used.size:
+        handles.append(Line2D([], [], color=TEAL_ON_PAPER, linewidth=1.0, linestyle=(0, (3.0, 2.0))))
+        texts.append("Settled: mean of reversal midpoints")
+    else:
+        handles.append(Line2D([], [], linestyle="none"))
+        texts.append("Not settled: not enough reversals")
+    fig.legend(handles, texts, loc="outside lower center", ncols=3, frameon=False, handlelength=2.0)
     named = ", ".join(f"{stage.name} ({label(stage.variable).lower()}, {len(stage.values)} stepped trials)"
                       for stage in staircased)
+    if used.size:
+        said = (f"the last stage's settled value, {value:g}, the mean of the midpoints of {used.size // 2} pairs of "
+                f"reversals (the first {settings.skip_reversals} left out), is a dashed line from the first of those "
+                f"reversals to the last.")
+    else:
+        said = f"the last stage has no settled value: {why}."
     alt = (f"The staircase's value over the stepped trials, one panel a stage: {named}. Each trial is a dot, "
-           f"correct in magenta and not correct open; the last stage's settled value, {settled:g}, the median of "
-           f"its last {settle_n} stepped trials, is a dashed line over them.")
+           f"correct in magenta and not correct open; {said}")
     return Figure(name="path", title="Staircase path, by stage", alt=alt, figure=fig)
 
 

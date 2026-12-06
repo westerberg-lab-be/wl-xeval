@@ -9,7 +9,8 @@ its answered trials and its percent correct.
 
 **Correct means what it means in `behavior_summary`**: `correct` and `answered` default to its
 own (`behavior_summary.CORRECT` and `ANSWERED`), so the two blocks never disagree, and either is a
-setting.
+setting. `abort` is not an answer (the PI, 2026-12-06; `behavior_summary`'s docstring): a cell
+counts it in `n_abort` and leaves it out of `n_answered` and its percent correct.
 
 **It needs the trials alone**, so a declaration may run it `online` or `both` (XE1): wl-xonline
 runs it live on the trials seen so far, through `runner.run_block`, and wl-xeval offline. A key
@@ -63,7 +64,8 @@ class OutcomeGrid:
     """Each way the trials ended, and percent correct, in each cell of the `by` columns' values."""
 
     name = "outcome_grid"
-    version = 1
+    #: 2 since `abort` left `answered` (the PI, 2026-12-06): `percent_correct` changed meaning.
+    version = 2
     needs = frozenset({"trials"})
 
     class Settings(BaseModel):

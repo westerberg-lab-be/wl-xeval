@@ -2,16 +2,17 @@
 
 Read from the wl-xtasks checkout the conftest finds (`WLXE_XTASKS`), never from a copy here: the test
 holds the file the lab will use. It loads with the library's citation check, names the blocks and
-the live panels the PI chose (2026-12-06), gives each expectation the basis it was proposed with,
-and runs on the three reference sessions without a block failing. The sessions are a few trials
-long with no eye events, so each expectation is not evaluable, with its reason.
+the live panels the PI chose (2026-12-06), gives each expectation the basis the PI approved, and
+runs on the three reference sessions without a block failing. The sessions are a few trials long
+with no eye events, so each expectation is not evaluable, with its reason.
 
-The expectations' bases are the builder's proposal until the PI answers (the plan's Step 5): the
-two "PI's rule" rows are written as engineering until he gives his words and their date.
+**As the PI approved it on 2026-12-06** (the plan's Step 5): three expectations of the seven
+proposed, the stage bar at 75% of the last 50 answers, and no staircase on Crowd's number of discs.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 from pathlib import Path
 
 import pytest
@@ -42,15 +43,11 @@ BLOCKS = {
     "history": "offline",
 }
 
-#: Each expectation's basis kind, as proposed (the plan's Task 13 table; the 80 ms floor is not
-#: cited, since the paper does not give it).
+#: Each expectation's basis kind, as the PI approved them (2026-12-06): he dropped staircase_tracks,
+#: popout_flat, few_anticipations and fixation_holds.
 BASES = {
     "stage_bar": "pi_rule",
-    "staircase_tracks": "citation",
-    "popout_flat": "citation",
-    "few_anticipations": "engineering",
-    "fixation_holds": "engineering",
-    "catches_held": "engineering",
+    "catches_held": "pi_rule",
     "rig_agrees": "engineering",
 }
 
@@ -64,9 +61,30 @@ def test_the_popouts_declaration_loads_and_checks(xtasks_root, library_path):
     assert declaration.task == TASK
     assert {use.name: use.when for use in declaration.blocks} == BLOCKS
     assert {item.id: parse_basis(item.basis).kind for item in declaration.expectations} == BASES
-    stage_bar = next(item for item in declaration.expectations if item.id == "stage_bar")
-    assert (stage_bar.at_least, stage_bar.min_n) == (0.80, 50)
-    assert parse_basis(stage_bar.basis).text == "80% correct, last 50 trials"
+    assert declaration.designed_by == ("Jake Westerberg",)
+    expectations = {item.id: item for item in declaration.expectations}
+    stage_bar = expectations["stage_bar"]
+    assert (stage_bar.metric, stage_bar.at_least, stage_bar.at_most, stage_bar.min_n) == (
+        "behavior_summary.percent_correct_last_n", 0.75, None, 50)
+    assert (parse_basis(stage_bar.basis).date, parse_basis(stage_bar.basis).text) == (
+        dt.date(2026, 12, 6), "change to 75%")
+    catches = expectations["catches_held"]
+    assert (catches.metric, catches.at_least, catches.at_most, catches.min_n) == (
+        "behavior_summary.percent_correct_reject", 0.70, None, 20)
+    assert parse_basis(catches.basis).date == dt.date(2026, 12, 6)
+    rig = expectations["rig_agrees"]
+    assert (rig.metric, rig.at_least, rig.at_most, rig.min_n) == ("reaction_times.share_disagree", None, 0.10, 30)
+    assert (declaration.flags.window, declaration.flags.threshold, declaration.flags.min_sessions) == (10, 3.0, 5)
+    assert len(declaration.flags.watch) == 6
+
+
+def test_no_staircase_steps_crowds_number_of_discs(xtasks_root, library_path):
+    """The PI, 2026-12-06: "the staircase should not be used for crowding the array". The staircase
+    block reads Fade-in's alone, and reaction times take no slope over the number of discs."""
+    uses = {use.name: use for use in _loaded(xtasks_root, library_path).declaration.blocks}
+    assert uses["staircase"].settings["variables"] == {"Fade-in": "distractor_fraction"}
+    assert "slope_by" not in uses["reaction_times"].settings
+    assert "floor_s" not in uses["reaction_times"].settings
 
 
 def test_the_popouts_epochs_show_the_pupil_after_the_go(xtasks_root, library_path):

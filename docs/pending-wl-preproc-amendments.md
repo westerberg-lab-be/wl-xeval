@@ -132,7 +132,14 @@ today's files reports `skipped` with the reason naming this ask, never empty num
 
 ## P5. Questions
 
-**Status:** sent 2026-12-06
+**Status:** sent 2026-12-06; answered 2026-12-06 (wl-preproc `d0c19d1`)
+
+**The answer:** (1) every run lies whole in one canonical: montage bounds are run numbers, and a bank change in a run
+puts the boundary after it, so wl-xeval takes each run whole from the one file. (2) Area is per insertion
+(`gather.py` `area_from`: the latest assignment, else the target, else `"unknown"`, written as the electrode group's
+and the electrode's `location`); units will carry their probe's area, and a per-unit depth-resolved area is not
+designed. (3) The import name is `wl_xpreproc`; the `wl_preproc` shim stays until wl-xcon, wl-phantom and wl-xeval
+have switched.
 
 **What is asked:**
 1. **Can one run's trials be split across two canonical files at a montage boundary?** Our reading of the montages

@@ -31,9 +31,14 @@ from wl_xeval.table import Table, plain
 
 #: wl-xcon's one name rule for paradigms, tasks and configs (`wl_xcon/task.py::NAME_RULE`,
 #: `NAME_MIN`, `NAME_MAX` on its `paradigms` branch at `f9be72dd`), read with `fullmatch`.
-NAME_RULE = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)*")
+NAME_RULE = re.compile(r"^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
 NAME_MIN = 2
 NAME_MAX = 48
+
+
+def is_name(text: object) -> bool:
+    """Whether `text` is a name under `NAME_RULE`, `NAME_MIN` to `NAME_MAX` characters."""
+    return isinstance(text, str) and NAME_MIN <= len(text) <= NAME_MAX and NAME_RULE.fullmatch(text) is not None
 
 #: Where a view came from: a canonical NWB file (production), a rig record read through
 #: wl-preproc's readers (tests and sample reports), or `sim.py`.
@@ -83,7 +88,7 @@ def task_name(task: object, task_file: object) -> tuple[str | None, bool]:
     """A run's task as its declared name, and whether it had to be read from a path: a `task`
     that keeps the name rule is itself; any other is the stem of its `task_file`, or of the
     `task` itself, as an older record's path is. None where the run names neither."""
-    if isinstance(task, str) and NAME_MIN <= len(task) <= NAME_MAX and NAME_RULE.fullmatch(task):
+    if is_name(task):
         return task, False
     where = next((text for text in (task_file, task) if isinstance(text, str) and text), None)
     if where is None:

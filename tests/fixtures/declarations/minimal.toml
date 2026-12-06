@@ -1,0 +1,8 @@
+# The least a declaration can be: one block, its settings its defaults, no expectations.
+format = 1
+task = "stub_minimal"
+title = "Stub minimal: base analyses"
+designed_by = ["builder"]
+
+[[blocks]]
+name = "stub_summary"

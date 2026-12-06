@@ -1,0 +1,14 @@
+# One expectation whose basis is in none of the three forms.
+format = 1
+task = "stub_bad_basis"
+title = "Stub bad basis: base analyses"
+designed_by = ["builder"]
+
+[[blocks]]
+name = "stub_summary"
+
+[[expectations]]
+id = "stage_bar"
+metric = "stub_summary.percent_correct"
+at_least = 0.80
+basis = "because"

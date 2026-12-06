@@ -1,8 +1,9 @@
 """The lab's citation library, wl-xcon's `docs/references/library.bib`, as the keys a basis may cite.
 
 A declaration's expectation may rest on a paper, written `[@key]`; the key must be in this library
-(the plan, "The declaration"). T1 writes `library_keys`, which the documents' citation test reads;
-T3 completes this module with what the declaration's checks need.
+(the plan, "The declaration"). T1 wrote `library_keys`, which the documents' citation test reads;
+it is all the declaration's checks need (T3): `declaration.load` and `declaration.check` take its
+keys as `library_keys`, or None to skip the citation check (wl-xonline's ask XE6).
 
 Entries are found as wl-xcon's own reader finds them: an entry starts on a line that is
 `@type{key,` alone, matched by `_ENTRY_START`, copied from wl-xcon's `wl_xcon/library.py` (branch

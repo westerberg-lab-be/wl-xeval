@@ -1,0 +1,46 @@
+# Every part a declaration has, over the two stub blocks `tests/test_declaration.py` registers.
+format = 1
+task = "stub_search"
+title = "Stub search: base analyses"
+designed_by = ["builder"]
+
+[flags]                 # defaults for every block; a block's own [blocks.flags] overrides
+window = 10             # past sessions compared
+threshold = 3.0         # robust z
+min_sessions = 5        # fewer, and nothing is flagged
+watch = ["stub_summary.percent_correct", "stub_summary.total_trials"]
+
+[[blocks]]
+name = "stub_summary"
+when = "both"
+[blocks.settings]
+last_n = 50
+
+[[blocks]]
+name = "stub_timing"
+[blocks.settings]
+go_code = 4139          # GO_CUE, wl-xcon's tasks/allocation.py
+[blocks.flags]
+window = 20
+watch = ["stub_timing.median_rt_ms"]
+
+[[expectations]]
+id = "stage_bar"
+metric = "stub_summary.percent_correct_last_n"
+at_least = 0.80
+min_n = 50
+basis = "pi 2026-11-07: 80% correct, last 50 trials"
+note = "the stage's bar to move up"
+
+[[expectations]]
+id = "staircase_target"
+metric = "stub_summary.percent_correct"
+at_least = 0.70
+at_most = 0.90
+basis = "[@levitt1971transformed]"
+
+[[expectations]]
+id = "rt_ceiling"
+metric = "stub_timing.median_rt_ms"
+at_most = 600
+basis = "engineering: a default"

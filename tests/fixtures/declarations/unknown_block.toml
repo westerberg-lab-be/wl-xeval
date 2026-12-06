@@ -1,0 +1,8 @@
+# One block no registry holds.
+format = 1
+task = "stub_unknown_block"
+title = "Stub unknown block: base analyses"
+designed_by = ["builder"]
+
+[[blocks]]
+name = "stub_nonesuch"

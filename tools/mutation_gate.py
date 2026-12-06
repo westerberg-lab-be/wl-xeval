@@ -73,6 +73,9 @@ RETURNS: dict[str, str] = {
     "session": "[]",
     "preproc": "[]",
     "sim": "[]",
+    # T3: the declaration. A neutered `check` passes every declaration, which the refusal tests
+    # fail; a neutered loader, path or version is no `Loaded`, `Path` or string.
+    "declaration": "[]",
 }
 
 #: Modules with nothing to neuter, and why. An entry here is a claim someone made,

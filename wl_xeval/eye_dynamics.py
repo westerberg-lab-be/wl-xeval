@@ -37,8 +37,9 @@ or touching one on the other is one blink.
 **What the defaults rest on** (each a setting a declaration may change): `detector` and `trace`
 as `reaction_times` has them (Engbert-Kliegl, which wl-xcon's online detection mirrors, its
 decision EYE-19, the PI's); `micro_labels`, wl-preproc's label; `by`, `pupil_baseline` and
-`pupil_eye`, the builder's. The time course's bins (`COURSE_BIN_S`) and the figure's 95% interval
-(`CI_Z`, the normal approximation) are engineering defaults, not measurements.
+`pupil_eye`, the builder's. The time course's bins (`COURSE_BIN_S`) and the figures' 95% interval
+(`CI_Z`, the normal approximation) are engineering defaults, not measurements; showing a 95% interval,
+and the band's fill, are the lab's style (wl-style's BRAND.md section 4).
 
 **Importing this module loads no matplotlib** (wl-xonline's ask XE4): the figures are drawn by
 functions that import `figures` when they are called.
@@ -64,15 +65,19 @@ if TYPE_CHECKING:
     from wl_xeval.past import Past
     from wl_xeval.session import TaskSlice
 
-__all__ = ["EyeDynamics", "Epoch", "EYES", "COURSE_BIN_S", "CI_Z", "merged", "overlapping", "log_limits"]
+__all__ = ["EyeDynamics", "Epoch", "EYES", "COURSE_BIN_S", "CI_Z", "BAND_OPACITY", "merged", "overlapping", "log_limits"]
 
 #: The eyes a pupil series and a validity mask may be of.
 EYES = ("left", "right")
 #: The pupil time course's bin, in seconds: an engineering default, not the tracker's rate.
 COURSE_BIN_S = 0.02
-#: The rate figure's interval: the mean plus and minus this many standard errors, about 95% under
-#: the normal approximation; an engineering default.
+#: The figures' 95% interval (the rate's, and the pupil time course's band): the mean plus and minus
+#: this many standard errors, about 95% under the normal approximation; an engineering default. The
+#: lab's style shows uncertainty as a 95% interval, not a standard error (wl-style's BRAND.md section 4).
 CI_Z = 1.96
+#: The band's fill: its line's color at this opacity, with no outline (wl-style's BRAND.md section 4,
+#: "Uncertainty": "95% CI, fill at 0.3 opacity, no outline, same color as its line").
+BAND_OPACITY = 0.3
 #: Seconds to the milliseconds the time course shows.
 _MS = 1000.0
 #: How far a trial's dot may stray from its row, of the space between two rows, so the dots of
@@ -636,13 +641,14 @@ def _course_figure(task: TaskSlice, settings: BaseModel, groups: list[tuple[tupl
         with np.errstate(invalid="ignore", divide="ignore"):
             mean = np.where(n > 0, np.nansum(course, axis=0) / np.maximum(n, 1), np.nan)
             spread = np.sqrt(np.where(n > 1, np.nansum((course - mean) ** 2, axis=0) / np.maximum(n - 1, 1), np.nan))
-            error = spread / np.sqrt(np.maximum(n, 1))
-        # The lab's uncertainty band: its line's color at 0.3 opacity, no outline (wl-style's BRAND.md section 4).
-        ax.fill_between(centers, mean - error, mean + error, color=color, alpha=0.3, linewidth=0)
+            half = CI_Z * spread / np.sqrt(np.maximum(n, 1))
+        # The lab's uncertainty band: the mean's 95% interval in its line's color at `BAND_OPACITY`, no
+        # outline (wl-style's BRAND.md section 4).
+        ax.fill_between(centers, mean - half, mean + half, color=color, alpha=BAND_OPACITY, linewidth=0)
         ax.plot(centers, mean, color=color, linestyle=dashes, label=f"{_shown(key)} (n = {len(course)})")
     ax.axvline(0.0, color=HAIRLINE, linewidth=0.8, linestyle=(0, (2.0, 2.0)))
     ax.set_xlim(low * _MS, high * _MS)
-    ax.set_xlabel(f"Time from code {code} (ms)")
+    ax.set_xlabel(f"Time from code {code} (ms)\nline: the mean; band: its 95% interval")
     if pupil["baseline"] is not None:
         ax.set_ylabel(f"Pupil change from {phrase(settings.pupil_baseline)}\n({pupil['unit']})")
     else:
@@ -650,6 +656,6 @@ def _course_figure(task: TaskSlice, settings: BaseModel, groups: list[tuple[tupl
     ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1.0), handlelength=1.5, borderaxespad=0.0)
     alt = (f"The pupil from {low * _MS:g} to {high * _MS:g} ms around code {code}, in {COURSE_BIN_S * _MS:g} ms "
            f"bins, one line a group of the trials ({_by_title(kept)}) at its mean"
-           f"{', each trial less its own baseline' if pupil['baseline'] is not None else ''}; band: the standard "
-           f"error of the mean; a dashed line at the code.")
+           f"{', each trial less its own baseline' if pupil['baseline'] is not None else ''}; band: the mean's "
+           f"95% interval ({CI_Z:g} standard errors); a dashed line at the code.")
     return Figure(name="pupil_time_course", title=title, alt=alt, figure=fig)

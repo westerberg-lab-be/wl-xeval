@@ -22,7 +22,7 @@ from matplotlib.text import Text
 from pydantic import ValidationError
 
 from wl_xeval import blocks, preproc, runner, sim
-from wl_xeval.eye_dynamics import COURSE_BIN_S, EyeDynamics
+from wl_xeval.eye_dynamics import BAND_OPACITY, CI_Z, COURSE_BIN_S, EyeDynamics
 from wl_xeval.figures import MAGENTA, NAVY, SERIES_ON_PAPER, polish_problems
 from wl_xeval.past import Past
 from wl_xeval.report import dump
@@ -712,7 +712,7 @@ def test_the_pupil_time_course_is_a_mean_and_band_a_group_aligned_to_the_first_e
     y = lines[1].get_ydata()
     # Correct: each trial's change from its baseline, 0 before the go and 1 after it.
     assert y[x < 0] == pytest.approx(0.0) and y[x > 0] == pytest.approx(1.0)
-    assert ax.get_xlabel() == "Time from code 4139 (ms)"
+    assert ax.get_xlabel() == "Time from code 4139 (ms)\nline: the mean; band: its 95% interval"
     assert ax.get_ylabel() == "Pupil change from fixation\n(arbitrary (synthetic))"
     assert [text.get_text() for text in ax.get_legend().get_texts()] == ["Abort (n = 2)", "Correct (n = 3)"]
     assert ax.get_title() == "Pupil over time, by outcome"
@@ -721,12 +721,17 @@ def test_the_pupil_time_course_is_a_mean_and_band_a_group_aligned_to_the_first_e
     assert ax.get_ylabel() == "Pupil (arbitrary (synthetic))"
     lines = [line for line in ax.lines if len(line.get_xdata()) > 2]
     assert lines[1].get_ydata()[0] == pytest.approx(3.0)
-    assert "band: the standard error" in raw.figures[2].alt
-    # The band is the standard error of the trials' mean: their spread (n - 1) over the root of n.
+    assert "band: the mean's 95% interval (1.96 standard errors)" in raw.figures[2].alt
+    # The band is the mean's 95% interval: 1.96 times their spread (n - 1) over the root of n.
     bands = ax.collections
     (path,) = bands[1].get_paths()
     first_bin = path.vertices[np.isclose(path.vertices[:, 0], lines[1].get_xdata()[0]), 1]
-    assert max(first_bin) - min(first_bin) == pytest.approx(2 * np.std([2.0, 3.0, 4.0], ddof=1) / np.sqrt(3))
+    assert max(first_bin) - min(first_bin) == pytest.approx(2 * 1.96 * np.std([2.0, 3.0, 4.0], ddof=1) / np.sqrt(3))
+    # The lab's band (wl-style's BRAND.md section 4): its line's color at 0.3 opacity, no outline.
+    assert (CI_Z, BAND_OPACITY) == (1.96, 0.3)
+    for band, line in zip(bands, lines, strict=True):
+        assert mcolors.same_color(band.get_facecolor()[0][:3], line.get_color())
+        assert band.get_alpha() == 0.3 and list(band.get_linewidths()) in ([], [0.0])
 
 
 def _labeled_ticks(axis, low, high):

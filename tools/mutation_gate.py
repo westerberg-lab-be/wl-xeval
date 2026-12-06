@@ -67,6 +67,12 @@ RETURNS: dict[str, str] = {
     # `undeclared()` fails the gate until it is.
     # T1: `library_keys` returns the library's keys; none fails exactly the citation test.
     "library": "[]",
+    # T2: the session model, its one import of wl-preproc, and the synthetic sessions. A neutered
+    # function returns `[]`, which no caller can use as a table, a view or an array.
+    "table": "[]",
+    "session": "[]",
+    "preproc": "[]",
+    "sim": "[]",
 }
 
 #: Modules with nothing to neuter, and why. An entry here is a claim someone made,

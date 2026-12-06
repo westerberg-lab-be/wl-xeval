@@ -35,3 +35,12 @@ A package's stage is what `wl-orchestrator/registry/` says. A neighbor's README 
 been wrong about what it holds (wl-xcon's CLAUDE.md: the event codec was found frozen in
 wl-preproc after a manifest said nothing was allocated). Read the neighbor's source before
 specifying against it.
+
+## P5. A neighbor's checkout that is there may not be at the pin
+
+`tests/conftest.py` takes `../wl-preproc` first, whatever it has checked out. On 2026-12-06 (T2)
+the laptop's `../wl-preproc` was on a feature branch (`feat/auto-reclaim`, `df87f9c`), not the
+commit `wl.yaml` pins (`aa743b5`), and the suite went green on it: a pass there says nothing about
+the pin. Point `WLXE_PREPROC` at a checkout of the pin (a worktree of it) when the result matters;
+CI checks out the pin itself. wl-preproc's readers import `wl_sync`, so the local `.venv` needs
+wl-sync at the commit wl-preproc's `pyproject.toml` pins, as CI installs it.

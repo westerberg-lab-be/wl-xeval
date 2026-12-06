@@ -68,3 +68,14 @@ the new version and commit both in one commit.
 wl-style's `07-figures/westerberg-lab.mplstyle` sets text to `161F2E`; the lab's stated body ink
 (BRAND.md §2, the PI's global instructions) is `#16202E`, and figures here use that: the mplstyle's
 value is wl-style's own discrepancy, not a second ink (T5, 2026-12-06).
+
+## P9. A block module and `blocks` import each other
+
+A block module imports `Metric`, `Figure` and `BlockResult` from `wl_xeval.blocks`, and `blocks`
+imports each block module at its end to fill `BLOCKS`. Read `blocks` first and the circle closes;
+read a block module first and `blocks` meets it half-defined and fails with an `ImportError`. So the
+package's `__init__` imports `blocks` before anything else can be read, and
+`tests/test_behavior_summary.py` imports the block first in a fresh interpreter to hold it there.
+A block module imports matplotlib inside the functions that draw, never at its top, or importing
+`blocks` would load it (wl-xonline's ask XE4) (T7, 2026-12-06).
+

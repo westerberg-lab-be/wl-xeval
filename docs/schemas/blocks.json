@@ -1,4 +1,146 @@
 {
-  "blocks": [],
+  "blocks": [
+    {
+      "metrics": {
+        "n_answered": {
+          "count": null,
+          "description": "The trials whose outcome is one of `answered`.",
+          "flaggable": false,
+          "unit": "trials"
+        },
+        "n_catch": {
+          "count": null,
+          "description": "The trials that ended correct_reject, false_alarm or catch_break, the outcomes only a catch trial ends in.",
+          "flaggable": false,
+          "unit": "trials"
+        },
+        "n_last": {
+          "count": null,
+          "description": "The answered trials `percent_correct_last_n` is over: `last_n`, or every answered trial when there are fewer.",
+          "flaggable": false,
+          "unit": "trials"
+        },
+        "n_trials": {
+          "count": null,
+          "description": "Every trial of the task's runs that were analyzed.",
+          "flaggable": true,
+          "unit": "trials"
+        },
+        "percent_correct": {
+          "count": "n_answered",
+          "description": "Correct over the answered trials (settings `correct` and `answered`).",
+          "flaggable": true,
+          "unit": "fraction"
+        },
+        "percent_correct_last_n": {
+          "count": "n_last",
+          "description": "Correct over the last `last_n` answered trials, by trial number.",
+          "flaggable": true,
+          "unit": "fraction"
+        },
+        "percent_correct_reject": {
+          "count": "n_catch",
+          "description": "correct_reject over the catch trials (those that ended correct_reject, false_alarm or catch_break).",
+          "flaggable": true,
+          "unit": "fraction"
+        },
+        "share_abort": {
+          "count": "n_trials",
+          "description": "The trials that ended abort, over every trial.",
+          "flaggable": true,
+          "unit": "fraction"
+        },
+        "share_fixation_break": {
+          "count": "n_trials",
+          "description": "The trials that ended fixation_break, over every trial.",
+          "flaggable": true,
+          "unit": "fraction"
+        },
+        "share_no_fixation": {
+          "count": "n_trials",
+          "description": "The trials that ended no_fixation, over every trial.",
+          "flaggable": true,
+          "unit": "fraction"
+        },
+        "share_no_response": {
+          "count": "n_trials",
+          "description": "The trials that ended no_response, over every trial.",
+          "flaggable": true,
+          "unit": "fraction"
+        },
+        "share_wrong_target": {
+          "count": "n_trials",
+          "description": "The trials that ended wrong_target, over every trial.",
+          "flaggable": true,
+          "unit": "fraction"
+        }
+      },
+      "name": "behavior_summary",
+      "needs": [
+        "trials"
+      ],
+      "settings": {
+        "additionalProperties": false,
+        "properties": {
+          "answered": {
+            "default": [
+              "correct",
+              "early_response",
+              "late_response",
+              "wrong_target",
+              "early_error",
+              "late_error",
+              "correct_reject",
+              "false_alarm",
+              "abort",
+              "target_break",
+              "catch_break"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Answered",
+            "type": "array"
+          },
+          "bin_trials": {
+            "default": 50,
+            "minimum": 1,
+            "title": "Bin Trials",
+            "type": "integer"
+          },
+          "by": {
+            "default": [
+              "block_type"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "By",
+            "type": "array"
+          },
+          "correct": {
+            "default": [
+              "correct",
+              "correct_reject"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Correct",
+            "type": "array"
+          },
+          "last_n": {
+            "default": 50,
+            "minimum": 1,
+            "title": "Last N",
+            "type": "integer"
+          }
+        },
+        "title": "Settings",
+        "type": "object"
+      },
+      "version": 1
+    }
+  ],
   "schema": "wl-xeval/blocks/1"
 }

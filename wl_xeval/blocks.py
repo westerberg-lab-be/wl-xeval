@@ -11,8 +11,11 @@ and flags are not a block's job: the runner judges them from the numbers it writ
 runner fails a block whose result does not, with a reason naming the key, so a reader never meets a
 metric the catalogue does not describe, nor misses one it does.
 
-**`BLOCKS` is empty here** (T4). Each block's task adds its module and one line below. Tests pass
-their own registry wherever one is taken (`catalogue`, `runner.run`, `declaration.check`).
+**`BLOCKS` holds every block**, each a module and one line at the end of this one. The block
+modules import this one for `Metric`, `Figure` and `BlockResult`, and this one imports them to
+register them, so the package's `__init__` imports this module first: whichever module a reader
+imports, the names a block module needs are defined before it is read. Tests pass their own
+registry wherever one is taken (`catalogue`, `runner.run`, `declaration.check`).
 
 **Importing this module needs neither wl-preproc nor matplotlib** (wl-xonline's ask XE4): a figure
 is typed `matplotlib.figure.Figure` for readers only.
@@ -91,10 +94,6 @@ class Block(Protocol):
     metrics: ClassVar[Mapping[str, Metric]]
 
     def run(self, task: TaskSlice, settings: BaseModel, past: Past) -> BlockResult: ...
-
-
-#: name -> block class. Adding a block is a module and one line here.
-BLOCKS: Mapping[str, type[Block]] = types.MappingProxyType({})
 
 
 def block_problems(block: type) -> list[str]:
@@ -181,3 +180,9 @@ def catalogue(registry: Mapping[str, type[Block]] | None = None) -> dict:
          "metrics": {key: dataclasses.asdict(metric) for key, metric in block.metrics.items()}}
         for name, block in sorted(registry.items())]}
 
+
+# The registry, filled here, after every name a block module imports from this one is defined.
+from wl_xeval.behavior_summary import BehaviorSummary  # noqa: E402
+
+#: name -> block class. Adding a block is a module and one entry here.
+BLOCKS: Mapping[str, type[Block]] = types.MappingProxyType({block.name: block for block in (BehaviorSummary,)})

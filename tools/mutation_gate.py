@@ -121,12 +121,15 @@ RETURNS: dict[str, str] = {
     # `shown` returns no flag, past or text.
     "expectations": "[]",
     "flags": "[]",
+    # T7: the first block. A neutered `run` returns no `BlockResult`, a neutered helper no family,
+    # order, fraction, columns, table or label; the block's tests read each.
+    "behavior_summary": "[]",
 }
 
 #: Modules with nothing to neuter, and why. An entry here is a claim someone made,
 #: which is the point: the alternative is a module quietly absent from both lists.
 EXEMPT: dict[str, str] = {
-    "__init__": "package marker; holds only __version__",
+    "__init__": "package marker; holds __version__ and imports blocks first (the import order), no function",
 }
 
 #: Changes that alter what every test sees, so reasoning about a subset is not

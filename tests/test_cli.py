@@ -137,7 +137,7 @@ def test_schemas_export_writes_five_files(tmp_path, capsys):
 
 def test_blocks_prints_the_catalogue(monkeypatch, capsys):
     assert cli.main(["blocks"]) == 0
-    assert json.loads(capsys.readouterr().out) == {"schema": "wl-xeval/blocks/1", "blocks": []}
+    assert json.loads(capsys.readouterr().out) == json.loads(json.dumps(blocks.catalogue()))
     monkeypatch.setattr(blocks, "BLOCKS", REGISTRY)
     assert cli.main(["blocks"]) == 0
     assert [entry["name"] for entry in json.loads(capsys.readouterr().out)["blocks"]] == sorted(REGISTRY)

@@ -1,7 +1,7 @@
 """A task's analysis declaration: where it lives, what it may say, what refuses it, and its version.
 
-The format is the plan's "The declaration". `blocks.BLOCKS` is empty until the first block (T7), so
-every test here passes its own registry of two stub blocks: `stub_summary`, which needs trials only, and `stub_timing`,
+The format is the plan's "The declaration". Every test here but the one reading `blocks.BLOCKS`
+passes its own registry of two stub blocks: `stub_summary`, which needs trials only, and `stub_timing`,
 which needs events too. A declaration fixture is placed at `tasks/<its task>/analysis.toml` under a
 temporary wl-xtasks root before it is loaded, as wl-xtasks holds it.
 
@@ -354,14 +354,14 @@ def test_the_library_argument_is_said_every_time(tmp_path):
 
 
 def test_without_a_registry_the_blocks_module_is_read(tmp_path, monkeypatch):
-    """`registry=None` means `blocks.BLOCKS`, read when the check runs: empty at T4, so every block
-    is unknown; with the stubs registered there, the declaration passes."""
+    """`registry=None` means `blocks.BLOCKS`, read when the check runs: the real blocks, so the stubs
+    are unknown; with the stubs registered there, the declaration passes."""
     from wl_xeval import blocks
 
     declaration = load(tmp_path, FULL).declaration
     assert d.check(declaration, library_keys=LIBRARY)[:2] == [
-        "blocks[0].name: no block is named 'stub_summary' (known: none)",
-        "blocks[1].name: no block is named 'stub_timing' (known: none)"]
+        "blocks[0].name: no block is named 'stub_summary' (known: behavior_summary)",
+        "blocks[1].name: no block is named 'stub_timing' (known: behavior_summary)"]
     monkeypatch.setattr(blocks, "BLOCKS", REGISTRY)
     assert d.check(declaration, library_keys=LIBRARY) == []
 

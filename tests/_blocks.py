@@ -1,6 +1,6 @@
 """Test blocks and test declarations, shared by `test_blocks.py`, `test_runner.py` and `test_cli.py`.
 
-`BLOCKS` is empty until the first block's task (T7), so these stand in, each passed as a registry.
+These stand in for real blocks, each passed as a registry, so the runner's tests do not move with a block's.
 Each block records the calls to its `run` in its class's `calls`, which `reset()` clears.
 """
 

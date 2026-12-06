@@ -17,8 +17,7 @@ citation keys are in wl-xcon's library, and runs every other, the basis's form i
 holds no `library.bib`, and wl-xtasks' CI runs the full check. The argument has no default, so the
 skip is written by whoever asks for it.
 
-**The registry** is `blocks.BLOCKS`, read when `check` runs with `registry` None (empty until the
-first block's task, T7, so every block is then unknown). Only these fields of a block
+**The registry** is `blocks.BLOCKS`, read when `check` runs with `registry` None. Only these fields of a block
 class are read: `needs`, `Settings` (a pydantic model) and `metrics` (each with `unit` and
 `flaggable`).
 

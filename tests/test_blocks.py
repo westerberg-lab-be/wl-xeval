@@ -39,13 +39,14 @@ def test_the_catalogue_describes_each_block():
 
 def test_the_catalogue_is_sorted_and_reads_blocks_by_default(monkeypatch):
     assert [entry["name"] for entry in blocks.catalogue(REGISTRY)["blocks"]] == sorted(REGISTRY)
-    assert blocks.catalogue() == {"schema": "wl-xeval/blocks/1", "blocks": []}
+    assert [entry["name"] for entry in blocks.catalogue()["blocks"]] == sorted(blocks.BLOCKS)
     monkeypatch.setattr(blocks, "BLOCKS", {"test_summary": Summary})
     assert [entry["name"] for entry in blocks.catalogue()["blocks"]] == ["test_summary"]
 
 
 def test_every_registered_block_keeps_the_interface():
-    """`BLOCKS` is empty at T4; each block added later is held to the interface here."""
+    """Each block in `BLOCKS` is held to the interface here, under its own name."""
+    assert "behavior_summary" in blocks.BLOCKS
     assert all(blocks.block_problems(block) == [] for block in blocks.BLOCKS.values())
     assert all(name == block.name for name, block in blocks.BLOCKS.items())
     assert [blocks.block_problems(block) for block in REGISTRY.values()] == [[]] * len(REGISTRY)

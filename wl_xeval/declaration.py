@@ -19,7 +19,9 @@ skip is written by whoever asks for it.
 
 **The registry** is `blocks.BLOCKS`, read when `check` runs with `registry` None. Only these fields of a block
 class are read: `needs`, `Settings` (a pydantic model) and `metrics` (each with `unit` and
-`flaggable`).
+`flaggable`), and `use_problems` when a block has it: the lines a use of the block is refused for,
+given its settings, the declaration and the blocks it uses (`history`'s series name metrics of
+those blocks), each written under `blocks[i].settings.`.
 
 **The version** is `"sha256:"` and the hex digest of the canonical JSON (sorted keys, no
 whitespace) of the declaration's content: `format`, `task`, `flags`, `blocks` and `expectations`,
@@ -184,6 +186,7 @@ def check(declaration: Declaration, *, library_keys: frozenset[str] | None,
     used: dict[str, type] = {}
     for index, use in enumerate(declaration.blocks):
         lines += _block_lines(f"blocks[{index}]", use, used, registry)
+    lines += _use_lines(declaration, used)
     lines += _watch_lines("flags", declaration.flags, used)
     for index, use in enumerate(declaration.blocks):
         if use.flags is not None:
@@ -257,6 +260,24 @@ def _block_lines(field: str, use: BlockUse, used: dict[str, type], registry: Map
     if use.when != "offline":
         lines += [f"{field}.when: no live source carries {need} (wl-xonline phase 2)"
                   for need in sorted(block.needs - LIVE_NEEDS)]
+    return lines
+
+
+def _use_lines(declaration: Declaration, used: Mapping[str, type]) -> list[str]:
+    """What each block's own `use_problems` says of its use, once the declaration's blocks are
+    known; a block whose settings are refused, or that is used twice, is not asked again."""
+    lines, asked = [], set()
+    for index, use in enumerate(declaration.blocks):
+        block = used.get(use.name)
+        hook = getattr(block, "use_problems", None)
+        if hook is None or use.name in asked:
+            continue
+        asked.add(use.name)
+        try:
+            settings = block.Settings.model_validate(use.settings)
+        except ValidationError:
+            continue
+        lines += [f"blocks[{index}].settings.{line}" for line in hook(settings, declaration, used)]
     return lines
 
 

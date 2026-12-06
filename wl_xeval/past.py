@@ -15,7 +15,11 @@ group is `flags.py`'s to refuse until the past carries area.
   `(session_datetime, montage_id)`, only the highest `activation_id` is kept (none counts below 0,
   then the latest `created_at`), across every report of the animal, so a replaced file is history
   under its new report alone. Two montages of one session are two entries.
-- **A demo is left out** unless `include_demo` (Review Focus 2).
+- **A demo is left out** unless `include_demo` (Review Focus 2). A past read with its demos keeps
+  them apart: `Past.sessions` and `Past.values` leave them out unless asked, and a demo never
+  stands for a real report in the count-once rule above (the two are kept apart there too). The
+  runner reads the past with its demos, for `history`'s `include_demo`; flags and every other
+  block see none.
 - **A folder being written is not read**: `write_tree` leaves `<name>.partial-<pid>` and
   `<name>.old-<pid>` beside a folder for a moment, and the identifier's lock is
   `.<identifier>.lock`, a file. Only `<identifier>/` folders and their `<task>/` are read.
@@ -45,7 +49,7 @@ from pydantic import ValidationError
 from wl_xeval.report import (MANIFEST, REPORT, BlockNumbers, Input, ReportManifest, TaskReport, _component,
                              _relative)
 
-__all__ = ["PastSession", "Past", "read_past", "NOTE_CHARS"]
+__all__ = ["PastSession", "ThisSession", "Past", "read_past", "NOTE_CHARS"]
 
 #: How much of a reader's error a note keeps: an engineering default, so a long validation error
 #: cannot outgrow the manifest's bound.
@@ -71,29 +75,43 @@ class PastSession:
 
 
 @dataclasses.dataclass(frozen=True)
+class ThisSession:
+    """This session, as far as its run has gone, for a block that reads it (`history`): the
+    version of the declaration it runs under, and the numbers of the task's other blocks. The
+    runner hands a block that `runs_last` every other block's numbers that were written; every
+    other block, none."""
+
+    declaration_version: str | None = None
+    numbers: Mapping[str, BlockNumbers] = dataclasses.field(default_factory=dict)
+
+
+@dataclasses.dataclass(frozen=True)
 class Past:
-    """Earlier sessions on one task, in no particular order until asked, and a note for each report
-    that could not be read."""
+    """Earlier sessions on one task, in no particular order until asked, a note for each report
+    that could not be read, and this session as far as its run has gone."""
 
     past: tuple[PastSession, ...] = ()
     notes: tuple[str, ...] = ()
+    this_session: ThisSession = dataclasses.field(default_factory=ThisSession)
 
     @classmethod
     def empty(cls) -> Past:
         """A past holding no sessions."""
         return cls(())
 
-    def sessions(self, before: dt.datetime | None = None) -> list[PastSession]:
-        """The sessions dated before `before` (every dated one when None), oldest first. A session
-        with no date is never before anything, so it is left out."""
+    def sessions(self, before: dt.datetime | None = None, *, include_demo: bool = False) -> list[PastSession]:
+        """The sessions dated before `before` (every dated one when None), oldest first, demos
+        only when `include_demo`. A session with no date is never before anything, so it is left
+        out."""
         dated = [session for session in self.past if session.session_datetime is not None
-                 and (before is None or session.session_datetime < before)]
+                 and (before is None or session.session_datetime < before)
+                 and (include_demo or not session.manifest.demo)]
         return sorted(dated, key=lambda session: session.session_datetime)
 
     def values(self, metric: str, block_version: int, before: dt.datetime) -> list[tuple[str, float]]:
         """`metric` (`<block>.<metric>`) in each session before `before` whose block gave it at
         `block_version`, as `(identifier, value)`, oldest first. A session without a value is
-        left out."""
+        left out, and so is a demo."""
         block, _, name = metric.partition(".")
         history = []
         for session in self.sessions(before):
@@ -125,12 +143,12 @@ def _rank(manifest: ReportManifest) -> tuple:
 
 
 def _kept(found: list[tuple[Path, ReportManifest]]) -> list[tuple[Path, ReportManifest]]:
-    """Of the manifests (each with its folder) sharing `(session_datetime, montage_id)`, the one of
-    highest `activation_id` (none below 0), then latest `created_at`, in the order first met. (The
-    undated share one key too; `Past.sessions` never returns them.)"""
+    """Of the manifests (each with its folder) sharing `(session_datetime, montage_id)` and being
+    a demo or not, the one of highest `activation_id` (none below 0), then latest `created_at`, in
+    the order first met. (The undated share one key too; `Past.sessions` never returns them.)"""
     best: dict[tuple, tuple[Path, ReportManifest]] = {}
     for child, manifest in found:
-        key = (manifest.session_datetime, manifest.montage_id)
+        key = (manifest.session_datetime, manifest.montage_id, manifest.demo)
         if key not in best or _rank(manifest) > _rank(best[key][1]):
             best[key] = (child, manifest)
     return list(best.values())

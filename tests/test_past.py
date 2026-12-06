@@ -103,8 +103,8 @@ def _declare(tmp_path: Path, task: str = "sim_task", extra: str = WATCH) -> Path
     return declare(tmp_path / "xtasks", task, "test_summary", "test_skip", extra=extra)
 
 
-def _ids(past: Past) -> list[str]:
-    return [session.identifier for session in past.sessions()]
+def _ids(past: Past, include_demo: bool = False) -> list[str]:
+    return [session.identifier for session in past.sessions(include_demo=include_demo)]
 
 
 def _report(folder: Path, task: str = "sim_task") -> TaskReport:
@@ -163,8 +163,12 @@ def test_a_demo_is_reported_and_left_out_of_history(tmp_path):
     assert (own.flags, own.flag_notes) == ([], ["a demo is compared with nothing"])
     assert [item for item in manifest.inputs if item.role == "past_report"] == []
     assert _ids(read_past(tmp_path / "reports", "sim", "sim_task")) == [view.identity.identifier for view in earlier]
-    assert _ids(read_past(tmp_path / "reports", "sim", "sim_task", include_demo=True)) == [
-        *(view.identity.identifier for view in earlier), demo.identity.identifier]
+    with_demos = read_past(tmp_path / "reports", "sim", "sim_task", include_demo=True)
+    assert _ids(with_demos, include_demo=True) == [*(view.identity.identifier for view in earlier),
+                                                   demo.identity.identifier]
+    # Read with its demos, a past still leaves them out unless asked: flags and blocks see none.
+    assert _ids(with_demos) == [view.identity.identifier for view in earlier]
+    assert [identifier for identifier, _ in with_demos.values(METRIC, 2, NOW)] == _ids(with_demos)
     _declare(tmp_path, extra="")
     assert _report(_write(tmp_path, demo)).flag_notes == []  # nothing watched, nothing to say
     _declare(tmp_path)
@@ -305,3 +309,15 @@ def test_an_unreadable_report_is_left_out_with_a_note(tmp_path):
     (row,) = _manifest(_write(tmp_path, _view(5, 4))).tasks
     assert row.status == "analyzed"
     assert row.notes[1:] == list(past.notes)
+
+
+def test_a_demo_never_stands_for_a_real_report(tmp_path):
+    """Read with its demos, a past keeps them apart: a demo sharing a real report's date and
+    montage, at a higher activation, replaces nothing."""
+    _declare(tmp_path)
+    _write(tmp_path, _view(0, 1, montage="m1", activation=0, identifier="real"))
+    _write(tmp_path, _view(0, 3, montage="m1", activation=5, identifier="demo", demo=True))
+    past = read_past(tmp_path / "reports", "sim", "sim_task", include_demo=True)
+    assert _ids(past) == ["real"]
+    assert sorted(_ids(past, include_demo=True)) == ["demo", "real"]
+    assert past.values(METRIC, 2, NOW) == [("real", 0.25)]

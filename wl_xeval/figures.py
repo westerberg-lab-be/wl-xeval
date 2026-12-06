@@ -53,7 +53,7 @@ from wl_xeval import session
 
 __all__ = ["NAVY", "MAGENTA", "TEAL", "TEAL_ON_PAPER", "PAPER", "INK", "QUIET", "HAIRLINE", "VIOLET", "SKY", "SLATE",
            "SERIES", "SERIES_ON_PAPER", "FONTS", "DPI", "LABELS", "SETTING_PREFIX", "label", "phrase", "names",
-           "new_figure", "render_png", "polish_problems", "no_data", "ecdf"]
+           "new_figure", "SETTLE_PASSES", "settle", "render_png", "polish_problems", "no_data", "ecdf"]
 
 NAVY = "#030711"
 MAGENTA = "#C9187B"
@@ -267,9 +267,50 @@ def new_figure(width_in: float, height_in: float) -> Figure:
     return fig
 
 
+#: The most layouts `settle` draws: an engineering default. A figure's first layout is made before
+#: its tick labels exist, and the next, with them, can move its axes; each later one moves them less.
+SETTLE_PASSES = 6
+
+
+def _placed(fig: Figure) -> list[tuple[float, ...]]:
+    """Where each axes sits, in pixels to a thousandth."""
+    width, height = fig.canvas.get_width_height(physical=True)
+    return [tuple(round(float(value) * scale, 3) for value, scale in zip(ax.get_position().bounds,
+                                                                         (width, height, width, height), strict=True))
+            for ax in fig.get_axes()]
+
+
+def settle(fig: Figure) -> None:
+    """Lay `fig` out until its axes stop moving by a thousandth of a pixel (at most
+    `SETTLE_PASSES` layouts), put each axes exactly there, and keep that layout: a later drawing
+    moves nothing, so every rendering, and the polish check, sees the same figure, however often
+    and after whatever drawing (wl-xonline's XO-008: a figure's first rendering, laid out before its
+    tick labels existed, differed from its second; and a layout that only nears its fixed point
+    moves its marks by a fraction of a pixel at each drawing, which their edges show). A figure is
+    settled once, so it is finished before it is first rendered or checked."""
+    if getattr(fig, "_wl_settled", False):
+        return
+    renderer = fig.canvas.get_renderer()
+    with matplotlib.rc_context(_RC):
+        before = None
+        for _ in range(SETTLE_PASSES):
+            fig.draw(renderer)
+            after = _placed(fig)
+            if after == before:
+                break
+            before = after
+    width, height = fig.canvas.get_width_height(physical=True)
+    fig.set_layout_engine("none")
+    for ax, (x0, y0, dx, dy) in zip(fig.get_axes(), after, strict=True):
+        ax.set_position((x0 / width, y0 / height, dx / width, dy / height))
+    fig._wl_settled = True
+
+
 def render_png(fig: Figure) -> bytes:
-    """The figure as PNG bytes, at its own size and resolution, carrying no software stamp, so
-    one figure renders to the same bytes each time."""
+    """The figure as PNG bytes, at its own size and resolution, carrying no software stamp. It is
+    settled first (`settle`), so one figure renders to the same bytes each time, before or after
+    any other drawing of it."""
+    settle(fig)
     buffer = io.BytesIO()
     with matplotlib.rc_context(_RC):
         fig.savefig(buffer, format="png", dpi=fig.dpi, facecolor=fig.get_facecolor(),
@@ -384,9 +425,11 @@ def polish_problems(fig: Figure) -> list[str]:
     """What keeps `fig` from being shown: text drawn over other text, text that runs off the
     canvas or is cut by its axes, and an axes showing no data that does not say so (`no_data`).
 
-    The figure is drawn, and every text artist actually drawn (titles, labels, tick labels,
-    legend entries, notes) is measured where it landed. `[]` means polished.
+    The figure is settled (`settle`), so what is measured is what `render_png` writes, then drawn,
+    and every text artist actually drawn (titles, labels, tick labels, legend entries, notes) is
+    measured where it landed. `[]` means polished.
     """
+    settle(fig)
     texts, renderer = _drawn_texts(fig)
     width, height = fig.canvas.get_width_height(physical=True)
     canvas = Bbox.from_bounds(0, 0, width, height)

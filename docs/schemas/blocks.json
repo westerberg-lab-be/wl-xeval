@@ -318,6 +318,59 @@
     },
     {
       "metrics": {
+        "days_on_task": {
+          "count": null,
+          "description": "From the first session on the task to this one, in days.",
+          "flaggable": false,
+          "unit": "days"
+        },
+        "first_session": {
+          "count": null,
+          "description": "When the first session on the task began, as a POSIX time.",
+          "flaggable": false,
+          "unit": "s since 1970-01-01 UTC"
+        },
+        "n_sessions": {
+          "count": null,
+          "description": "The sessions on the task: the earlier ones shown, and this one.",
+          "flaggable": false,
+          "unit": "sessions"
+        }
+      },
+      "name": "history",
+      "needs": [
+        "trials"
+      ],
+      "settings": {
+        "additionalProperties": false,
+        "properties": {
+          "include_demo": {
+            "default": false,
+            "description": "Whether earlier demo sessions are shown. They are left out by default (the plan's Review Focus 2).",
+            "title": "Include Demo",
+            "type": "boolean"
+          },
+          "series": {
+            "description": "The metrics drawn over the sessions, each `<block>.<metric>` of a block the declaration uses, at most 8 (the builder's default).",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Series",
+            "type": "array"
+          }
+        },
+        "required": [
+          "series"
+        ],
+        "title": "Settings",
+        "type": "object"
+      },
+      "version": 1
+    },
+    {
+      "metrics": {
         "n_cells": {
           "count": null,
           "description": "The cells holding at least one trial.",

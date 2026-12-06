@@ -18,6 +18,7 @@ import matplotlib.image
 import numpy as np
 import pytest
 from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.layout_engine import ConstrainedLayoutEngine
 from matplotlib.text import Text
 from matplotlib.ticker import MultipleLocator
 
@@ -154,6 +155,52 @@ def test_render_png_is_a_png():
     assert b"matplotlib" not in data.lower()
 
 
+def _laid_out_twice():
+    """A figure whose first layout, made before its tick labels exist, differs from its second:
+    wl-xonline's XO-008 case, whose second rendering differed from its first."""
+    fig, ax = _axes(4.0, 2.6)
+    ax.plot([0, 1000, 100000], [0.001, 1, 2])
+    ax.set_ylabel("Long y label")
+    ax.set_title("T")
+    return fig
+
+
+def test_a_figure_renders_to_the_same_bytes_every_time():
+    """XO-008: the same figure renders the same bytes however often, and after the polish check
+    or another drawing has drawn it, as a fresh copy of it does."""
+    first = _laid_out_twice()
+    data = render_png(first)
+    assert [render_png(first) for _ in range(3)] == [data] * 3
+    checked = _laid_out_twice()
+    assert polish_problems(checked) == []
+    assert render_png(checked) == data
+    drawn = _laid_out_twice()
+    drawn.canvas.draw()
+    assert render_png(drawn) == data
+
+
+def test_settling_keeps_the_layout_it_reached():
+    """The layout `settle` keeps is the one the figure's axes stopped moving at, to a thousandth of
+    a pixel, and a later drawing moves nothing, nor does settling again."""
+    fig = _laid_out_twice()
+    ax = fig.get_axes()[0]
+    once = _laid_out_twice()
+    once.canvas.draw()
+    figures.settle(fig)
+    settled = ax.get_position().bounds
+    assert once.get_axes()[0].get_position().bounds != pytest.approx(settled, abs=1e-4)
+    for _ in range(3):
+        fig.canvas.draw()
+        figures.settle(fig)
+        assert ax.get_position().bounds == settled
+    again = _laid_out_twice()
+    for _ in range(figures.SETTLE_PASSES):
+        again.canvas.draw()
+    width = fig.canvas.get_width_height(physical=True)[0]
+    assert again.get_axes()[0].get_position().bounds == pytest.approx(settled, abs=0.01 / width)
+    assert [value * width for value in settled[::2]] == [round(value * width, 3) for value in settled[::2]]
+
+
 def test_polish_finds_overlapping_text():
     fig, ax = _axes()
     ax.plot([0, 1], [0, 1])
@@ -261,10 +308,13 @@ def test_hidden_and_blank_text_is_not_checked():
 
 
 def test_a_clean_figure_has_no_problems():
+    """A figure is settled when it is first checked, so each case is drawn whole first."""
     fig, ax = _clean()
     assert polish_problems(fig) == []
+    fig, ax = _clean()
     ax.set_title("Outcomes over the session\nruns 1 to 3")
     assert polish_problems(fig) == []
+    fig, ax = _clean()
     ax.text(0.5, 0.5, "first line\nsecond line")
     ax.text(0.5, 0.5, "over it")
     assert polish_problems(fig) == ["text 'first line\\nsecond line' and text 'over it' overlap"]
@@ -325,3 +375,31 @@ def test_a_column_is_shown_by_its_plain_label():
     assert figures.names(("condition",)) == "condition"
     assert figures.names(("condition", "target_place")) == "condition and target position"
     assert figures.names(("block_type", "condition", "set_size")) == "block type, condition and set size"
+
+
+def test_settling_stops_when_the_layout_does_and_happens_once():
+    """`settle` lays out only until the axes stop moving, freezes the layout engine, and a second
+    `settle` (every render, every polish check) draws nothing more."""
+    fig = _laid_out_twice()
+    real, drawn = fig.draw, []
+
+    def draw(renderer):
+        drawn.append(1)
+        real(renderer)
+
+    fig.draw = draw
+    assert isinstance(fig.get_layout_engine(), ConstrainedLayoutEngine)
+    figures.settle(fig)
+    passes = len(drawn)
+    assert 2 <= passes < figures.SETTLE_PASSES
+    assert not isinstance(fig.get_layout_engine(), ConstrainedLayoutEngine)
+    figures.settle(fig)
+    assert len(drawn) == passes
+
+
+def test_the_polish_check_measures_the_layout_that_is_written():
+    fig = _laid_out_twice()
+    assert polish_problems(fig) == []
+    checked = [ax.get_position().bounds for ax in fig.get_axes()]
+    render_png(fig)
+    assert [ax.get_position().bounds for ax in fig.get_axes()] == checked

@@ -359,7 +359,7 @@ def test_without_a_registry_the_blocks_module_is_read(tmp_path, monkeypatch):
     from wl_xeval import blocks
 
     declaration = load(tmp_path, FULL).declaration
-    known = "behavior_summary, eye_dynamics, outcome_grid, reaction_times, session_stats, staircase"
+    known = "behavior_summary, eye_dynamics, history, outcome_grid, reaction_times, session_stats, staircase"
     assert known == ", ".join(sorted(blocks.BLOCKS))
     assert d.check(declaration, library_keys=LIBRARY)[:2] == [
         f"blocks[0].name: no block is named 'stub_summary' (known: {known})",
@@ -458,3 +458,53 @@ def test_the_version_is_of_canonical_json(tmp_path):
                "expectations": []}
     canonical = json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     assert d.version_of(declaration) == "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+class StubDrawer:
+    """A block that, as `history` does, names other blocks' metrics in its settings and says
+    which it cannot use (`use_problems`)."""
+
+    name = "stub_drawer"
+    version = 1
+    needs = frozenset({"trials"})
+    asked: list = []
+
+    class Settings(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        series: tuple[str, ...] = ()
+
+    metrics = {"n": StubMetric("sessions", flaggable=False)}
+
+    @classmethod
+    def use_problems(cls, settings, declaration, used):
+        cls.asked.append((settings, sorted(used)))
+        return [f"series[{index}]: {key!r} is no metric here" for index, key in enumerate(settings.series)
+                if key.partition(".")[0] not in used]
+
+
+def _with_drawer(*blocks_text: str) -> d.Declaration:
+    text = 'format = 1\ntask = "a_task"\ntitle = "t"\ndesigned_by = ["b"]\n' + "".join(blocks_text)
+    return d.Declaration.model_validate(tomllib.loads(text))
+
+
+def test_a_blocks_own_use_check_is_asked_once_the_blocks_are_known():
+    """`use_problems` is asked with every block the declaration uses, those declared after it
+    too; its lines are written under the block's settings; a use whose settings are refused, or a
+    second use, is not asked."""
+    registry = {**REGISTRY, "stub_drawer": StubDrawer}
+    StubDrawer.asked = []
+    drawer = '\n[[blocks]]\nname = "stub_drawer"\n[blocks.settings]\nseries = ["stub_summary.x", "stub_timing.y"]\n'
+    summary = '\n[[blocks]]\nname = "stub_summary"\n'
+    assert d.check(_with_drawer(drawer, summary), library_keys=None, registry=registry) == [
+        "blocks[0].settings.series[1]: 'stub_timing.y' is no metric here"]
+    assert [used for _, used in StubDrawer.asked] == [["stub_drawer", "stub_summary"]]
+    StubDrawer.asked = []
+    refused = '\n[[blocks]]\nname = "stub_drawer"\n[blocks.settings]\nseries = 3\n'
+    assert d.check(_with_drawer(refused, summary), library_keys=None, registry=registry)[0].startswith(
+        "blocks[0].settings.series: ")
+    assert StubDrawer.asked == []
+    lines = d.check(_with_drawer(drawer, drawer, summary), library_keys=None, registry=registry)
+    assert lines == ["blocks[1].name: 'stub_drawer' is used twice",
+                     "blocks[0].settings.series[1]: 'stub_timing.y' is no metric here"]
+    assert len(StubDrawer.asked) == 1
+    assert d.check(_with_drawer(summary), library_keys=None, registry=registry) == []

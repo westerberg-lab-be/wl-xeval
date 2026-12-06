@@ -2,16 +2,24 @@
 
     wlxe run --nwb PATH --xtasks DIR --reports DIR [--library BIB] [--runs 1,3] [--task NAME]
              [--commit SHA] [--xtasks-commit SHA]
+    wlxe rerun --nwb PATH... (the same options)
     wlxe check DECLARATION... [--library BIB]
     wlxe schemas export DIR
     wlxe blocks
 
 `--task` analyzes one task of the file and replaces only that task's folder (wl.works' ask 1).
-`wlxe rerun` is the plan's Task 12.
 
-Exit codes (the plan's "The run"): 0 a report was written, even with failed blocks, or every
-declaration passed; 2 usage; 3 `ReaderUnpublished` (wl-preproc publishes no NWB reader yet, ask P1);
-4 a declaration was refused (`check`); 1 nothing could be written.
+**`wlxe rerun` re-runs files under the current declarations** (the spec's call 5, the plan's Task
+12): one `run` a file, **oldest first** by `session_datetime` (an undated file last, files of one
+date in the order given), because flags and `history` read the reports dated before each (wl.works'
+W1). Each file is opened once to read its date and again for its run, so no two files are held at
+once. A file that cannot be written is said and the rest still run; with `--task`, a file not
+recording the task is passed over, saying so.
+
+Exit codes (the plan's "The run"): 0 a report was written, even with failed blocks (`rerun`: for
+every file not passed over), or every declaration passed; 2 usage; 3 `ReaderUnpublished` (wl-preproc
+publishes no NWB reader yet, ask P1); 4 a declaration was refused (`check`); 1 nothing could be
+written (`rerun`: for one file or more).
 """
 
 from __future__ import annotations
@@ -21,6 +29,7 @@ import json
 import sys
 import traceback
 from collections.abc import Sequence
+from datetime import datetime
 from pathlib import Path
 
 from wl_xeval import preproc, report, runner
@@ -47,13 +56,17 @@ def _parser() -> argparse.ArgumentParser:
 
     run = commands.add_parser("run", help="analyze one canonical NWB file into the report tree")
     run.add_argument("--nwb", type=Path, required=True)
-    run.add_argument("--xtasks", type=Path, required=True, help="the wl-xtasks checkout")
-    run.add_argument("--reports", type=Path, required=True, help="the reports root")
-    run.add_argument("--library", type=Path, help="wl-xcon's library.bib; without it no citation key is checked")
-    run.add_argument("--runs", type=_runs, help="the run numbers to analyze, such as 1,3")
-    run.add_argument("--task", help="analyze this task alone, replacing only its folder")
-    run.add_argument("--commit", help="wl-xeval's commit, recorded in the manifest")
-    run.add_argument("--xtasks-commit", help="wl-xtasks' commit, recorded in the manifest")
+    rerun = commands.add_parser("rerun", help="re-run files under the current declarations, oldest first")
+    rerun.add_argument("--nwb", type=Path, required=True, nargs="+")
+    for command in (run, rerun):
+        command.add_argument("--xtasks", type=Path, required=True, help="the wl-xtasks checkout")
+        command.add_argument("--reports", type=Path, required=True, help="the reports root")
+        command.add_argument("--library", type=Path,
+                             help="wl-xcon's library.bib; without it no citation key is checked")
+        command.add_argument("--runs", type=_runs, help="the run numbers to analyze, such as 1,3")
+        command.add_argument("--task", help="analyze this task alone, replacing only its folder")
+        command.add_argument("--commit", help="wl-xeval's commit, recorded in the manifest")
+        command.add_argument("--xtasks-commit", help="wl-xtasks' commit, recorded in the manifest")
 
     check = commands.add_parser("check", help="check analysis declarations")
     check.add_argument("declarations", type=Path, nargs="+")
@@ -85,6 +98,37 @@ def _run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _rerun(args: argparse.Namespace) -> int:
+    dated: list[tuple[bool, datetime | None, int, Path]] = []
+    failed = 0
+    for order, path in enumerate(args.nwb):
+        try:
+            when = preproc.open_nwb(path).identity.session_datetime
+        except preproc.ReaderUnpublished as unpublished:
+            print(f"wlxe rerun: {unpublished}", file=sys.stderr)
+            return 3
+        except Exception:
+            print(f"wlxe rerun: {path} cannot be read:\n" + traceback.format_exc(), file=sys.stderr)
+            failed += 1
+            continue
+        dated.append((when is None, when, order, path))
+    for _, _, _, path in sorted(dated, key=lambda item: (item[0], item[1] or datetime.min, item[2])):
+        try:
+            view = preproc.open_nwb(path)
+            if args.task is not None and args.task not in view.tasks():
+                print(f"wlxe rerun: {path} records no task {args.task!r}, so it is passed over", file=sys.stderr)
+                continue
+            folder = runner.run(view, xtasks_root=args.xtasks, reports_root=args.reports, library=args.library,
+                                runs=args.runs, task=args.task, source_path=path,
+                                provenance=runner.Provenance(args.commit, args.xtasks_commit))
+        except Exception:
+            print(f"wlxe rerun: {path}: nothing could be written:\n" + traceback.format_exc(), file=sys.stderr)
+            failed += 1
+            continue
+        print(folder)
+    return 1 if failed else 0
+
+
 def _check(args: argparse.Namespace) -> int:
     keys = None if args.library is None else library_keys(args.library)
     if keys is None:
@@ -111,6 +155,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return int(stop.code or 0)
     if args.command == "run":
         return _run(args)
+    if args.command == "rerun":
+        return _rerun(args)
     if args.command == "check":
         return _check(args)
     if args.command == "schemas":

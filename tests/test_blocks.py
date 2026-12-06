@@ -63,6 +63,8 @@ def test_a_block_breaking_the_interface_is_named():
         Settings = Loose
         metrics = {"Value": Metric("count", "v"), "count_of": "not a metric",
                    "rate": Metric("hz", "r", count="nowhere")}
+        runs_last = 1
+        use_problems = "not a method"
 
     assert blocks.block_problems(Bad) == [
         "name: 'Bad-Name' breaks the name rule",
@@ -72,7 +74,9 @@ def test_a_block_breaking_the_interface_is_named():
         "metrics: 'Value' breaks the name rule",
         "metrics.count_of: not a Metric",
         "metrics.rate.count: names 'nowhere', which is no metric of this block",
-        "run: missing"]
+        "run: missing",
+        "runs_last: 1 is not true or false",
+        "use_problems: not callable"]
 
     class Worse:
         version = True

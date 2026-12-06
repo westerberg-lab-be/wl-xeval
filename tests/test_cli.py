@@ -4,13 +4,14 @@ published, 4 a declaration refused)."""
 from __future__ import annotations
 
 import dataclasses
+import datetime as dt
 import json
 from pathlib import Path
 
 import pytest
 from _blocks import REGISTRY, declare, reset
 
-from wl_xeval import blocks, cli, preproc, report, sim
+from wl_xeval import blocks, cli, preproc, report, runner, sim
 from wl_xeval.session import SessionView
 from wl_xeval.sim import SimTrial
 
@@ -94,7 +95,123 @@ def test_a_run_that_cannot_write_exits_1(tmp_path, opened, monkeypatch, capsys):
     assert not (tmp_path / "reports").exists()
 
 
-@pytest.mark.parametrize("argv", [[], ["run"], ["run", "--nwb", "x"], ["frobnicate"], ["schemas"],
+def _rerun(tmp_path: Path, names, *more: str) -> list[str]:
+    paths = [str(tmp_path / name) for name in names]
+    return ["rerun", "--nwb", *paths, "--xtasks", str(tmp_path / "xtasks"), "--reports", str(tmp_path / "reports"),
+            *more]
+
+
+@pytest.fixture
+def three(monkeypatch, tmp_path):
+    """Three files, named out of their date order, as `open_nwb` reads them, and each `run` call."""
+    days = {"b.nwb": 14, "c.nwb": 2, "a.nwb": 9}
+    views = {}
+    for name, day in days.items():
+        view = sim.synthetic_session([SimTrial("correct")], session_datetime=dt.datetime(2027, 1, day, 12,
+                                                                                         tzinfo=dt.timezone.utc))
+        views[name] = dataclasses.replace(view, identity=dataclasses.replace(view.identity, source="nwb"))
+        (tmp_path / name).write_bytes(b"nwb")
+    opened, ran = [], []
+    real = runner.run
+
+    def open_nwb(path):
+        opened.append(Path(path).name)
+        return views[Path(path).name]
+
+    def run(view, **options):
+        when = view.identity.session_datetime
+        ran.append((when and when.day, Path(options["source_path"]).name, options["task"]))
+        return real(view, **options)
+
+    monkeypatch.setattr(preproc, "open_nwb", open_nwb)
+    monkeypatch.setattr(runner, "run", run)
+    return opened, ran
+
+
+def test_rerun_runs_oldest_first(tmp_path, three, capsys):
+    """The spec's call 5, re-run under the current declaration: one run a file, oldest first, as
+    flags and history read the reports before each (wl.works' W1)."""
+    opened, ran = three
+    assert cli.main(_rerun(tmp_path, ["b.nwb", "c.nwb", "a.nwb"], "--commit", "c" * 40)) == 0
+    assert ran == [(2, "c.nwb", None), (9, "a.nwb", None), (14, "b.nwb", None)]
+    # Each file is opened once for its date, then again for its run, so no two are held at once.
+    assert opened == ["b.nwb", "c.nwb", "a.nwb", "c.nwb", "a.nwb", "b.nwb"]
+    printed = capsys.readouterr().out.split()
+    assert [Path(line).name for line in printed] == [f"sim-sim-202701{day:02d}T120000Z" for day in (2, 9, 14)]
+    for line in printed:
+        manifest = report.ReportManifest.model_validate_json((Path(line) / "manifest.json").read_bytes())
+        assert manifest.wl_xeval.commit == "c" * 40
+
+
+def test_rerun_goes_on_past_a_file_that_fails_and_exits_1(tmp_path, three, monkeypatch, capsys):
+    _, ran = three
+    real = runner.run
+
+    def run(view, **options):
+        if view.identity.session_datetime.day == 9:
+            raise RuntimeError("a disk fell off")
+        return real(view, **options)
+
+    monkeypatch.setattr(runner, "run", run)
+    assert cli.main(_rerun(tmp_path, ["b.nwb", "c.nwb", "a.nwb"])) == 1
+    out = capsys.readouterr()
+    assert len(out.out.split()) == 2
+    assert f"wlxe rerun: {tmp_path / 'a.nwb'}: nothing could be written" in out.err and "a disk fell off" in out.err
+
+
+def test_rerun_goes_on_past_a_file_that_cannot_be_read_and_exits_1(tmp_path, three, monkeypatch, capsys):
+    opened, ran = three
+    reads = preproc.open_nwb
+
+    def open_nwb(path):
+        if Path(path).name == "a.nwb":
+            raise OSError("not an NWB file")
+        return reads(path)
+
+    monkeypatch.setattr(preproc, "open_nwb", open_nwb)
+    assert cli.main(_rerun(tmp_path, ["b.nwb", "a.nwb", "c.nwb"])) == 1
+    assert [name for _, name, _ in ran] == ["c.nwb", "b.nwb"]
+    err = capsys.readouterr().err
+    assert f"wlxe rerun: {tmp_path / 'a.nwb'} cannot be read" in err and "not an NWB file" in err
+
+
+def test_rerun_with_a_task_passes_over_files_without_it(tmp_path, three, capsys):
+    _, ran = three
+    assert cli.main(_rerun(tmp_path, ["b.nwb", "a.nwb"], "--task", "sim_task")) == 0
+    assert ran == [(9, "a.nwb", "sim_task"), (14, "b.nwb", "sim_task")]
+    assert cli.main(_rerun(tmp_path, ["b.nwb"], "--task", "other_task")) == 0
+    assert f"wlxe rerun: {tmp_path / 'b.nwb'} records no task 'other_task', so it is passed over" in \
+        capsys.readouterr().err
+
+
+def test_rerun_exits_3_while_no_reader_is_published(tmp_path, capsys):
+    assert cli.main(_rerun(tmp_path, ["a.nwb", "b.nwb"])) == 3
+    assert "wl-preproc publishes no NWB reader yet" in capsys.readouterr().err
+    assert not (tmp_path / "reports").exists()
+
+
+def test_rerun_runs_an_undated_file_last(tmp_path, three, monkeypatch):
+    opened, ran = three
+    undated = sim.synthetic_session([SimTrial("correct")])
+    undated = dataclasses.replace(undated, identity=dataclasses.replace(undated.identity, source="nwb",
+                                                                        session_datetime=None, identifier="undated"))
+    real_open = preproc.open_nwb
+    monkeypatch.setattr(preproc, "open_nwb", lambda path: undated if Path(path).name == "u.nwb" else real_open(path))
+    real_run = runner.run
+    order = []
+
+    def run(view, **options):
+        order.append(view.identity.identifier)
+        return real_run(view, **options)
+
+    monkeypatch.setattr(runner, "run", run)
+    (tmp_path / "u.nwb").write_bytes(b"nwb")
+    assert cli.main(_rerun(tmp_path, ["u.nwb", "b.nwb", "c.nwb"])) == 0
+    assert order[-1] == "undated" and len(order) == 3
+
+
+@pytest.mark.parametrize("argv", [[], ["run"], ["run", "--nwb", "x"], ["frobnicate"], ["schemas"], ["rerun"],
+                                  ["rerun", "--nwb", "--xtasks", "y", "--reports", "z"],
                                   ["run", "--nwb", "x", "--xtasks", "y", "--reports", "z", "--runs", "a,b"],
                                   ["run", "--nwb", "x", "--xtasks", "y", "--reports", "z", "--runs", "0,1"]])
 def test_usage_errors_exit_2(argv, capsys):

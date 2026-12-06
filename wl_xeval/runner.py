@@ -23,7 +23,13 @@ The plan's "The run". `run` analyzes every task the file records, or only `task`
    drops task B's report.
 
 The animal's past is read once a task, by `past.read_past` unless the caller passes its own
-`read_past`, and handed both to the blocks and to the flags. A watched metric of a neural block is
+`read_past`, with its demos (which `Past.sessions` and `Past.values` leave out unless asked, so only
+`history`'s `include_demo` sees them), and handed both to the blocks and to the flags.
+
+**A block that `runs_last` runs after the task's other blocks** and is handed their numbers, as
+written, in `past.this_session` (`history` draws this session's values from them); every block is
+handed the declaration's version there. The report lists the blocks in the declaration's order
+whatever order they ran in. A watched metric of a neural block is
 refused by the declaration's check (`declaration.NEURAL_NEEDS`), so that task alone is
 `declaration_refused` and the file's other tasks run.
 """
@@ -45,7 +51,7 @@ from wl_xeval.declaration import Declaration, DeclarationError, declaration_path
 from wl_xeval.expectations import evaluate
 from wl_xeval.flags import flag, watched
 from wl_xeval.library import library_keys
-from wl_xeval.past import Past, read_past as _read_past
+from wl_xeval.past import Past, ThisSession, read_past as _read_past
 from wl_xeval.report import (MANIFEST, NUMBERS, REPORT, BlockEntry, BlockNumbers, DeclarationRef, ExcludedRun,
                              FigureEntry, FlagResult, Input, ReportManifest, ReportTooLarge, TaskEntry, TaskReport,
                              WlXeval, bound_problem, dump, locked, merge_manifest, read_manifest, write_manifest,
@@ -213,6 +219,10 @@ def _past_notes(past: Past) -> list[str]:
     return kept
 
 
+def _runs_last(block: type[Block]) -> bool:
+    return getattr(block, "runs_last", False) is True
+
+
 @dataclasses.dataclass
 class _Task:
     row: TaskEntry
@@ -247,18 +257,22 @@ def _analyze(view: SessionView, slice_: TaskSlice, *, xtasks_root: Path, reports
         return _Task(row("no_trials", NEED_REASONS["trials"]), None, inputs)
     declaration = loaded.declaration
 
-    past = read_past(reports_root, view.identity.subject, name)
+    past = read_past(reports_root, view.identity.subject, name, include_demo=True)
     notes += _past_notes(past)
     kept: dict[str, BlockNumbers] = {}
     files: dict[str, bytes] = {}
-    entries: list[BlockEntry] = []
-    for use in declaration.blocks:
+    by_index: dict[int, BlockEntry] = {}
+    uses = list(enumerate(declaration.blocks))
+    for index, use in [*((index, use) for index, use in uses if not _runs_last(registry[use.name])),
+                       *((index, use) for index, use in uses if _runs_last(registry[use.name]))]:
         block = registry[use.name]
         if use.when == "online":
-            entries.append(BlockEntry(name=block.name, version=block.version, status="skipped",
-                                      reason='when = "online": wl-xonline runs it live, during the session'))
+            by_index[index] = BlockEntry(name=block.name, version=block.version, status="skipped",
+                                        reason='when = "online": wl-xonline runs it live, during the session')
             continue
-        entry, numbers, figures = run_block(block, slice_, use.settings, past)
+        this = ThisSession(loaded.version, dict(kept) if _runs_last(block) else {})
+        entry, numbers, figures = run_block(block, slice_, use.settings,
+                                            dataclasses.replace(past, this_session=this))
         block_files: dict[str, bytes] = {}
         problems: list[str] = []
         if numbers is not None:
@@ -276,7 +290,8 @@ def _analyze(view: SessionView, slice_: TaskSlice, *, xtasks_root: Path, reports
         elif numbers is not None:
             kept[entry.name] = numbers
         files.update(block_files)
-        entries.append(entry)
+        by_index[index] = entry
+    entries = [by_index[index] for index, _ in uses]
     catalogue = {f"{use.name}.{key}": metric for use in declaration.blocks
                  for key, metric in registry[use.name].metrics.items()}
     judged = evaluate(declaration.expectations, kept, {entry.name: entry for entry in entries}, catalogue)
@@ -303,12 +318,12 @@ def _file_inputs(view: SessionView, source_path: Path | None) -> list[Input]:
 def run(view: SessionView, *, xtasks_root: Path, reports_root: Path, library: Path | None,
         runs: Iterable[int] | None = None, provenance: Provenance, task: str | None = None,
         source_path: Path | None = None, registry: Mapping[str, type[Block]] | None = None,
-        render: Callable | None = None, read_past: Callable[[Path, str, str], Past] | None = None,
+        render: Callable | None = None, read_past: Callable[..., Past] | None = None,
         now: dt.datetime | None = None) -> Path:
     """Analyze the file `view` (each task, or only `task`) into `<reports_root>/<subject>/<identifier>/`,
     and return that folder. `library` is wl-xcon's `library.bib`, or None to skip the citation check;
     `runs` selects run numbers; `source_path` is the file read, recorded as an input; `now` fixes
-    `created_at`."""
+    `created_at`. `read_past(reports_root, subject, task, include_demo=True)` reads a task's past."""
     xtasks_root, reports_root = Path(xtasks_root), Path(reports_root)
     registry = blocks.BLOCKS if registry is None else registry  # read now, as `declaration.check` reads it
     keys = None if library is None else library_keys(library)

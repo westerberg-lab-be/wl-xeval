@@ -1,0 +1,546 @@
+"""The block `history`: the animal's sessions on the task since its first, each series a metric of
+the task's other blocks, with its training steps marked (the spec's "History on the task", asked
+for by the PI on 2026-12-06: across days, weeks, months and years, with training steps marked).
+
+**A history is per session, oldest first, and as of its own session.** It holds every earlier
+report of the animal on the task (`Past.sessions`, a replaced canonical counted once, the reports
+dated after this one left out and counted), then this session. wl.works' day, week, month and year
+views aggregate the `series` table (its ask W3); this block gives them each session.
+
+**Each series is `<block>.<metric>`**, a metric of a block the declaration uses offline
+(`History.use_problems`, which `declaration.check` calls). An earlier session's value is its
+report's; this session's is its own block's, run before this one (`runs_last`: the runner runs
+this block after the task's others and hands it their numbers as `past.this_session`). **A value
+given at another version of its block is left out**, with a note, as flags leave it out: a version
+is raised when a metric's meaning changes, so the two do not share an axis. `wlxe rerun` re-runs
+those sessions under the current code. The version shown is this session's block's, else the
+latest among the earlier sessions.
+
+**A marker is a training step: wherever consecutive sessions differ** in one of `KINDS`:
+- `stage`: the furthest stage reached, by its name (the `staircase` block's `stage_reached` in
+  its own `stages`; a stage is a block type, wl-xcon's TSK-72);
+- `config`: each of the task's runs' config and its version, as the run record names them;
+- `task_version`: the task's content hashes (the report's `task_hashes`);
+- `declaration_version`: the analysis declaration's version, which a threshold moves (spec, call 5);
+- `full_task`: whether any trial ran the full task (the `staircase` block's `full_task`).
+A session that cannot say a kind (no `staircase` numbers, or a report older than this block,
+which records the config in its `series` table) neither makes nor hides a change: the next session
+that says is compared with the last that said. The first session has no markers.
+
+**Demos are left out** of the earlier sessions unless `include_demo` (the plan's Review Focus 2).
+This session is always shown, a demo or not, and a note says when it is one.
+
+**What a history reads is not listed among the manifest's inputs**: every earlier report would be,
+and a long history would outgrow the manifest's bound. wl.works re-runs a file's history oldest
+first (its W1), so each history reads the reports before it as they now are.
+
+These choices are the plan's and the builder's engineering defaults; none rests on the literature.
+
+**Importing this module loads no matplotlib** (wl-xonline's ask XE4): the figure is drawn by a
+function that imports it when called.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime as dt
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from wl_xeval.blocks import BlockResult, Figure, Metric
+from wl_xeval.session import is_name
+from wl_xeval.table import Table, plain
+
+if TYPE_CHECKING:
+    from wl_xeval.past import Past, PastSession
+    from wl_xeval.report import BlockNumbers
+    from wl_xeval.session import TaskSlice
+
+__all__ = ["History", "KINDS", "KIND_LABELS", "MAX_SERIES", "STAIRCASE"]
+
+#: What a marker can mark, in the order a session's markers are listed.
+KINDS = ("stage", "config", "task_version", "declaration_version", "full_task")
+#: Each kind as the figure labels it.
+KIND_LABELS = {"stage": "Stage", "config": "Config", "task_version": "Task version",
+               "declaration_version": "Analysis version", "full_task": "Full task"}
+#: The most series one figure draws, a panel each: an engineering default, so the figure stays
+#: readable and under its bound.
+MAX_SERIES = 8
+#: The block whose numbers say a session's stage and whether it ran the full task.
+STAIRCASE = "staircase"
+
+#: The figure's layout, in inches: an engineering default. The axes are about `_AXES_IN` wide, and
+#: markers closer than `_GAP_IN` there are drawn as one band, so their upright labels, each about a
+#: line of 7 pt text wide, cannot touch.
+_WIDTH_IN = 6.4
+_AXES_IN = 5.4
+_GAP_IN = 0.2
+_PANEL_IN = 1.35
+#: How many days the date axis reaches past the first and last sessions, at least: a history of
+#: one day still reads in days, not hours.
+_PAD_DAYS = 2.0
+#: Past this many dated sessions each is a point of the line alone, not a dot: the dots would
+#: merge into a bar.
+_DOTS_MAX = 150
+#: About how tall a 7 pt character stands when a label is turned upright.
+_CHAR_IN = 0.05
+#: The longest label two kinds of one session are named by, else they are counted.
+_JOINED_MAX = 20
+#: The most markers the alt text names one by one.
+_ALT_MARKERS = 8
+
+
+def _plural(count: int, word: str) -> str:
+    return f"{count} {word}" + ("" if count == 1 else "s")
+
+
+@dataclasses.dataclass(frozen=True)
+class _Row:
+    """One session as the history shows it: its values by series, and what each kind was."""
+
+    identifier: str
+    when: dt.datetime | None
+    demo: bool
+    values: dict[str, float | None]
+    state: dict[str, str | None]
+
+
+class History:
+    """The animal's sessions on the task since its first: each series by session, the training
+    steps between them, and how long it has been on the task."""
+
+    name = "history"
+    version = 1
+    needs = frozenset({"trials"})
+    #: Runs after the task's other blocks, which it reads (`past.this_session.numbers`).
+    runs_last = True
+
+    class Settings(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+        series: tuple[str, ...] = Field(min_length=1, max_length=MAX_SERIES, description=(
+            "The metrics drawn over the sessions, each `<block>.<metric>` of a block the declaration uses, at most "
+            f"{MAX_SERIES} (the builder's default)."))
+        include_demo: bool = Field(default=False, description=(
+            "Whether earlier demo sessions are shown. They are left out by default (the plan's Review Focus 2)."))
+
+        @field_validator("series")
+        @classmethod
+        def _keys(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+            for key in value:
+                block, dot, metric = key.partition(".")
+                if not (dot and is_name(block) and is_name(metric)):
+                    raise ValueError(f"{key!r} is not <block>.<metric>")
+            repeated = sorted({key for key in value if value.count(key) > 1})
+            if repeated:
+                raise ValueError(f"{', '.join(map(repr, repeated))} is given more than once")
+            return value
+
+    metrics = {
+        "n_sessions": Metric("sessions", "The sessions on the task: the earlier ones shown, and this one.",
+                             flaggable=False),
+        "days_on_task": Metric("days", "From the first session on the task to this one, in days.", flaggable=False),
+        "first_session": Metric("s since 1970-01-01 UTC", "When the first session on the task began, as a POSIX "
+                                                          "time.", flaggable=False),
+    }
+
+    @classmethod
+    def use_problems(cls, settings: BaseModel, declaration: Any, used: Mapping[str, type]) -> list[str]:
+        """One line per series that names no metric of a block the declaration runs offline."""
+        when = {use.name: use.when for use in declaration.blocks}
+        lines = []
+        for index, key in enumerate(settings.series):
+            block, _, metric = key.partition(".")
+            if block == cls.name:
+                problem = f"{key!r} is history's own; it draws other blocks' metrics"
+            elif block not in used:
+                problem = f"{key!r} names {block!r}, a block this declaration does not use"
+            elif metric not in used[block].metrics:
+                problem = f"{key!r}: {block!r} has no metric {metric!r}"
+            elif when.get(block) == "online":
+                problem = f"{key!r}: {block!r} runs online only, so no report holds its numbers"
+            else:
+                continue
+            lines.append(f"series[{index}]: {problem}")
+        return lines
+
+    def run(self, task: TaskSlice, settings: BaseModel, past: Past) -> BlockResult:
+        identity = task.session.identity
+        this = past.this_session
+        earlier = past.sessions(identity.session_datetime, include_demo=settings.include_demo)
+        notes: list[str] = []
+        # This session's own earlier report, read again when it is re-run, is not a later session.
+        later = 0 if identity.session_datetime is None else sum(
+            1 for session in past.sessions(include_demo=settings.include_demo)
+            if session.session_datetime >= identity.session_datetime and session.identifier != identity.identifier)
+        if later:
+            notes.append(f"{_plural(later, 'session')} dated after this one {'is' if later == 1 else 'are'} left out: "
+                         "a history is as of its session")
+
+        versions = _versions(settings.series, this.numbers, earlier)
+        rows, unknown_config = [], 0
+        other_version = dict.fromkeys(settings.series, 0)
+        for session in earlier:
+            values = {}
+            for key in settings.series:
+                values[key], other = _past_value(session, key, versions)
+                other_version[key] += other
+            state = _past_state(session)
+            unknown_config += state["config"] is None
+            rows.append(_Row(session.identifier, session.session_datetime, session.manifest.demo, values, state))
+        rows.append(_Row(identity.identifier, identity.session_datetime, identity.demo,
+                         {key: _value(this.numbers.get(key.partition(".")[0]), key.partition(".")[2])
+                          for key in settings.series},
+                         _this_state(task, this.numbers, this.declaration_version)))
+
+        for key, count in other_version.items():
+            if count:
+                block = key.partition(".")[0]
+                notes.append(f"{key}: {_plural(count, 'earlier session')} gave it at another version of {block}, so "
+                             f"{'it shows' if count == 1 else 'they show'} no value there (wlxe rerun re-runs "
+                             f"{'it' if count == 1 else 'them'})")
+        notes += [f"{key}: this session's {key.partition('.')[0]} gave no numbers" for key in settings.series
+                  if key.partition(".")[0] not in this.numbers]
+        if unknown_config:
+            notes.append(f"{_plural(unknown_config, 'earlier session')} {'shows' if unknown_config == 1 else 'show'} "
+                         f"no config: {'its report holds' if unknown_config == 1 else 'their reports hold'} no "
+                         "history numbers, which record it")
+        if all(row.state["stage"] is None and row.state["full_task"] is None for row in rows):
+            notes.append(f"no stage or full-task markers: no session here has the {STAIRCASE} block's numbers, which "
+                         "read them")
+        if identity.demo:
+            notes.append("this session is a demo: it is shown here, and left out of later sessions' history unless "
+                         "include_demo")
+        if identity.session_datetime is None:
+            notes.append("this session has no date, so it is counted but not placed in time")
+
+        markers = _markers(rows)
+        dated = [row.when for row in rows if row.when is not None]
+        first = min(dated) if dated else None
+        metrics = {
+            "n_sessions": len(rows),
+            "days_on_task": (None if identity.session_datetime is None or first is None
+                             else (identity.session_datetime - first).total_seconds() / 86400.0),
+            "first_session": None if first is None else first.timestamp(),
+        }
+        units = _units(settings.series, this.numbers, earlier)
+        return BlockResult(metrics=metrics,
+                           tables={"series": _series_table(rows, settings.series),
+                                   "markers": Table.from_rows(markers, columns=("identifier", "session_datetime",
+                                                                                "kind", "from", "to"))},
+                           figures=(_figure(rows, settings.series, units, markers),), notes=tuple(notes))
+
+
+def _value(numbers: BlockNumbers | None, metric: str) -> float | None:
+    if numbers is None:
+        return None
+    value = numbers.metrics.get(metric)
+    return None if value is None else float(value)
+
+
+def _versions(series: Sequence[str], present: Mapping[str, BlockNumbers], earlier: Sequence[PastSession]
+              ) -> dict[str, int | None]:
+    """Each series' block's version shown: this session's, else the latest an earlier session gave."""
+    out = {}
+    for key in series:
+        block = key.partition(".")[0]
+        if block in present:
+            out[block] = present[block].block_version
+        else:
+            given = [session.numbers[block].block_version for session in earlier if block in session.numbers]
+            out[block] = max(given) if given else None
+    return out
+
+
+def _past_value(session: PastSession, key: str, versions: Mapping[str, int | None]) -> tuple[float | None, int]:
+    """An earlier session's value of `key`, and 1 when it gave one at another version (left out)."""
+    block, _, metric = key.partition(".")
+    numbers = session.numbers.get(block)
+    if numbers is None:
+        return None, 0
+    if numbers.block_version != versions[block]:
+        return None, int(numbers.metrics.get(metric) is not None)
+    return _value(numbers, metric), 0
+
+
+def _stage(numbers: BlockNumbers | None) -> str | None:
+    """The stage a `staircase` result reached, by its name in that result's own `stages`."""
+    if numbers is None or numbers.metrics.get("stage_reached") is None:
+        return None
+    index = int(numbers.metrics["stage_reached"])
+    stages = numbers.settings.get("stages") or []
+    return str(stages[index]) if 0 <= index < len(stages) else f"stage {index}"
+
+
+def _full_task(numbers: BlockNumbers | None) -> str | None:
+    if numbers is None or numbers.metrics.get("full_task") is None:
+        return None
+    return "yes" if numbers.metrics["full_task"] == 1 else "no"
+
+
+def _past_config(session: PastSession) -> str | None:
+    """The config an earlier session's own history recorded for it; None before this block ran."""
+    numbers = session.numbers.get(History.name)
+    if numbers is None:
+        return None
+    for row in numbers.tables.get("series", []):
+        if row.get("identifier") == session.identifier:
+            return row.get("config")
+    return None
+
+
+def _past_state(session: PastSession) -> dict[str, str | None]:
+    staircase = session.numbers.get(STAIRCASE)
+    return {"stage": _stage(staircase), "config": _past_config(session),
+            "task_version": ", ".join(sorted(session.report.task_hashes)) or None,
+            "declaration_version": session.report.declaration.version, "full_task": _full_task(staircase)}
+
+
+def _this_state(task: TaskSlice, present: Mapping[str, BlockNumbers], declaration_version: str | None
+                ) -> dict[str, str | None]:
+    """This session's kinds: the stage from its staircase, the configs and hashes of its runs."""
+    runs = task.session.runs
+    mine = np.isin(np.asarray(runs["run_number"]), list(task.run_numbers))
+    configs, hashes = set(), set()
+    for keep, config, version, task_hash in zip(mine, runs["config"], runs["config_version"], runs["task_hash"],
+                                                strict=True):
+        if not keep:
+            continue
+        config, version, task_hash = plain(config), plain(version), plain(task_hash)
+        configs.add("none" if config is None else f"{config} {version}" if version is not None else str(config))
+        if task_hash is not None:
+            hashes.add(str(task_hash))
+    staircase = present.get(STAIRCASE)
+    return {"stage": _stage(staircase), "config": ", ".join(sorted(configs)) or None,
+            "task_version": ", ".join(sorted(hashes)) or None, "declaration_version": declaration_version,
+            "full_task": _full_task(staircase)}
+
+
+def _iso(when: dt.datetime | None) -> str | None:
+    return None if when is None else when.isoformat()
+
+
+def _markers(rows: Sequence[_Row]) -> list[dict[str, Any]]:
+    """A marker for each kind at each session that says a value other than the last said."""
+    last: dict[str, str] = {}
+    markers = []
+    for row in rows:
+        for kind in KINDS:
+            value = row.state[kind]
+            if value is None:
+                continue
+            if kind in last and last[kind] != value:
+                markers.append({"identifier": row.identifier, "session_datetime": _iso(row.when), "kind": kind,
+                                "from": last[kind], "to": value})
+            last[kind] = value
+    return markers
+
+
+def _series_table(rows: Sequence[_Row], series: Sequence[str]) -> Table:
+    columns = ("identifier", "session_datetime", "demo", *series, *KINDS[:2], "task_hashes", "declaration_version",
+               "full_task")
+    out = []
+    for row in rows:
+        state = row.state
+        out.append({"identifier": row.identifier, "session_datetime": _iso(row.when), "demo": bool(row.demo),
+                    **row.values, "stage": state["stage"], "config": state["config"],
+                    "task_hashes": state["task_version"], "declaration_version": state["declaration_version"],
+                    "full_task": state["full_task"]})
+    return Table.from_rows(out, columns=columns)
+
+
+def _units(series: Sequence[str], present: Mapping[str, BlockNumbers], earlier: Sequence[PastSession]
+           ) -> dict[str, str]:
+    """Each series' unit as its numbers state it, this session's first."""
+    out = {}
+    for key in series:
+        block, _, metric = key.partition(".")
+        for numbers in [present.get(block), *(session.numbers.get(block) for session in reversed(earlier))]:
+            if numbers is not None and metric in numbers.units:
+                out[key] = numbers.units[metric]
+                break
+    return out
+
+
+def _title(key: str, series: Sequence[str], units: Mapping[str, str]) -> str:
+    """A panel's title: the metric's plain label, its block's when two series share the metric's
+    name, and its unit."""
+    from wl_xeval.figures import label, phrase
+
+    block, _, metric = key.partition(".")
+    shared = sum(1 for other in series if other.partition(".")[2] == metric) > 1
+    text = label(metric) + (f", {phrase(block)}" if shared else "")
+    unit = units.get(key)
+    if not unit or unit.lower() in text.lower().split():
+        return text
+    return f"{text} ({unit.replace('_', ' ')})"
+
+
+@dataclasses.dataclass
+class _Group:
+    """Markers drawn together: one session's (a line), or a dense run's (a band)."""
+
+    first: float
+    last: float
+    kinds: list[str]
+    sessions: int
+
+    @property
+    def text(self) -> str:
+        """One session's one or two kinds by name (two when short enough), else the count."""
+        if self.sessions == 1 and len(self.kinds) == 1:
+            return KIND_LABELS[self.kinds[0]]
+        if self.sessions == 1 and len(self.kinds) == 2:
+            first, second = (KIND_LABELS[kind] for kind in self.kinds)
+            joined = f"{first} and {second[:1].lower()}{second[1:]}"
+            if len(joined) <= _JOINED_MAX:
+                return joined
+        return f"{len(self.kinds)} changes"
+
+
+def _groups(markers: Sequence[dict], x_of: Mapping[str, float], gap: float) -> list[_Group]:
+    """The markers, a group a session, then groups closer than `gap` joined into one band."""
+    by_session: dict[float, list[str]] = {}
+    for marker in markers:
+        x = x_of.get(marker["identifier"])
+        if x is not None:
+            by_session.setdefault(x, []).append(marker["kind"])
+    groups: list[_Group] = []
+    for x in sorted(by_session):
+        if groups and x - groups[-1].last < gap:
+            groups[-1].last = x
+            groups[-1].kinds += by_session[x]
+            groups[-1].sessions += 1
+        else:
+            groups.append(_Group(x, x, list(by_session[x]), 1))
+    return groups
+
+
+def _figure(rows: Sequence[_Row], series: Sequence[str], units: Mapping[str, str], markers: Sequence[dict]
+            ) -> Figure:
+    """A panel a series, over the sessions' dates, sharing the date axis: each earlier session a
+    navy dot (a demo open), joined in order, and this one in magenta (the one accent); each marker
+    a hairline across the panels, labeled by its kind in a strip above them, and a dense run of
+    them one band labeled with its count."""
+    import matplotlib.dates as mdates
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+    from matplotlib.ticker import MaxNLocator
+
+    from wl_xeval.figures import HAIRLINE, MAGENTA, NAVY, new_figure, no_data
+
+    title = "History on the task"
+    dated = [row for row in rows if row.when is not None]
+    if not dated:
+        fig = new_figure(_WIDTH_IN, 2.2)
+        no_data(fig.add_subplot(), "no dated sessions")
+        return Figure(name="series", title=title, figure=fig,
+                      alt="No session on the task has a date, so none can be placed in time.")
+    x = np.array([mdates.date2num(row.when) for row in dated], dtype=float)
+    x_of = {row.identifier: value for row, value in zip(dated, x, strict=True)}
+    span = float(x[-1] - x[0])
+    pad = max(_PAD_DAYS, 0.04 * span)
+    low, high = float(x[0]) - pad, float(x[-1]) + pad
+    groups = _groups(markers, x_of, (high - low) * _GAP_IN / _AXES_IN)
+    longest = max((len(group.text) for group in groups), default=0)
+    strip_in = 0.2 + _CHAR_IN * longest if groups else 0.0
+    height = 0.75 + _PANEL_IN * len(series) + strip_in
+    fig = new_figure(_WIDTH_IN, height)
+    fig.suptitle(title)
+    ratios = ([strip_in] if groups else []) + [_PANEL_IN] * len(series)
+    axes = list(fig.subplots(len(ratios), 1, sharex=True, squeeze=False, height_ratios=ratios)[:, 0])
+    if groups:
+        strip = axes.pop(0)
+        strip.set_axis_off()
+        strip.set_ylim(0.0, 1.0)
+        for group in groups:
+            middle = (group.first + group.last) / 2
+            if group.sessions > 1:
+                strip.axvspan(group.first, group.last, ymax=0.12, color=HAIRLINE, alpha=0.3, linewidth=0)
+            strip.plot([middle, middle], [0.0, 0.12], color=HAIRLINE, linewidth=0.8)
+            strip.text(middle, 0.16, group.text, rotation=90, ha="center", va="bottom", fontsize=7.0,
+                       transform=strip.get_xaxis_transform(), clip_on=False)
+    this = rows[-1]
+    earlier = np.array([row is not this for row in dated])
+    demo = np.array([row.demo for row in dated])
+    dots = len(dated) <= _DOTS_MAX
+    drawn = []
+    for ax, key in zip(axes, series, strict=True):
+        values = np.array([np.nan if row.values[key] is None else row.values[key] for row in dated], dtype=float)
+        ax.set_title(_title(key, series, units), loc="left")
+        if not np.isfinite(values).any():
+            no_data(ax, "no values")
+            continue
+        drawn.append(ax)
+        for group in groups:
+            if group.sessions > 1:
+                ax.axvspan(group.first, group.last, color=HAIRLINE, alpha=0.3, linewidth=0, zorder=0)
+            else:
+                ax.axvline(group.first, color=HAIRLINE, linewidth=0.8, zorder=0)
+        ax.plot(x, values, color=NAVY, linewidth=0.8 if dots else 0.6, zorder=1)
+        filled, open_ = earlier & ~demo & dots, earlier & demo & dots
+        if filled.any():
+            ax.scatter(x[filled], values[filled], s=10, color=NAVY, linewidths=0, zorder=2)
+        if open_.any():
+            ax.scatter(x[open_], values[open_], s=10, facecolors="none", edgecolors=NAVY, linewidths=0.8, zorder=2)
+        if not earlier.all():
+            ax.scatter(x[~earlier], values[~earlier], s=22, color=MAGENTA, linewidths=0, zorder=3)
+        finite = values[np.isfinite(values)]
+        if np.all(finite == np.round(finite)):
+            # A count, or a stage's index, ticks in whole numbers only.
+            ax.yaxis.set_major_locator(MaxNLocator(integer=True, min_n_ticks=1))
+    axes[-1].set_xlim(low, high)
+    if not drawn:
+        return Figure(name="series", title=title, alt=_alt(dated, series, markers, this), figure=fig)
+    # The date axis is the lowest panel with values: a panel saying "no values" has none.
+    bottom = drawn[-1]
+    locator = mdates.AutoDateLocator(tz=dt.timezone.utc, minticks=3, maxticks=7)
+    bottom.xaxis.set_major_locator(locator)
+    bottom.xaxis.set_major_formatter(mdates.ConciseDateFormatter(locator, tz=dt.timezone.utc))
+    bottom.xaxis.set_tick_params(labelbottom=True)
+    bottom.set_xlabel("Session date (UTC)")
+    handles, names = [], []
+    if earlier.any():
+        handles.append(Line2D([], [], linestyle="none", marker="o", markersize=3.5, color=NAVY, markeredgewidth=0)
+                       if dots else Line2D([], [], color=NAVY, linewidth=0.6))
+        names.append("Earlier sessions")
+    if not earlier.all():
+        handles.append(Line2D([], [], linestyle="none", marker="o", markersize=4.5, color=MAGENTA, markeredgewidth=0))
+        names.append("This session")
+    if dots and (earlier & demo).any():
+        handles.append(Line2D([], [], linestyle="none", marker="o", markersize=3.5, markerfacecolor="none",
+                              markeredgecolor=NAVY, markeredgewidth=0.8))
+        names.append("Earlier demo")
+    if any(group.sessions == 1 for group in groups):
+        handles.append(Line2D([], [], color=HAIRLINE, linewidth=0.8))
+        names.append("A change")
+    if any(group.sessions > 1 for group in groups):
+        handles.append(Patch(facecolor=HAIRLINE, alpha=0.3, linewidth=0))
+        names.append("Changes close together")
+    # One row of four keys at most; five would run past the canvas, so they take two rows, filled a
+    # column at a time: the sessions' keys, then the changes'.
+    fig.legend(handles, names, loc="outside lower center", ncols=len(names) if len(names) <= 4 else 3,
+               frameon=False)
+    return Figure(name="series", title=title, alt=_alt(dated, series, markers, this), figure=fig)
+
+
+def _alt(dated: Sequence[_Row], series: Sequence[str], markers: Sequence[dict], this: _Row) -> str:
+    from wl_xeval.figures import phrase
+
+    shown = ", ".join(phrase(key.partition(".")[2]) for key in series)
+    first, last = dated[0].when, dated[-1].when
+    where = "in magenta" if this in dated else "not placed, since it has no date"
+    text = (f"{shown.capitalize()} in each of the {_plural(len(dated), 'dated session')} on the task from "
+            f"{first:%Y-%m-%d} to {last:%Y-%m-%d}, one panel a series over the sessions' dates: earlier sessions as "
+            f"navy dots joined in order, this session {where}.")
+    if not markers:
+        return text + " No training step is marked."
+    named = [f"{KIND_LABELS[marker['kind']].lower()} on {marker['session_datetime'][:10]}"
+             for marker in markers if marker["session_datetime"] is not None]
+    more = len(named) - _ALT_MARKERS
+    listed = ", ".join(named[:_ALT_MARKERS]) + (f", and {more} more" if more > 0 else "")
+    return (text + f" {_plural(len(markers), 'change')} marked as gray lines across the panels, a dense run of them "
+            f"as one band labeled with its count: {listed}.")

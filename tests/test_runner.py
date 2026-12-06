@@ -47,8 +47,8 @@ class _Past:
     def __init__(self):
         self.past, self.asked = Past.empty(), []
 
-    def __call__(self, reports_root, subject, task):
-        self.asked.append((reports_root, subject, task))
+    def __call__(self, reports_root, subject, task, *, include_demo=False):
+        self.asked.append((reports_root, subject, task, include_demo))
         return self.past
 
 
@@ -387,7 +387,7 @@ def test_watched_metrics_are_flagged_against_the_past_handed_to_the_blocks(tmp_p
     assert flagged.value == pytest.approx(2 / 3) and flagged.median == pytest.approx(0.1)
     assert _report(folder).flag_notes == []
     ((_, _, given),) = Summary.calls
-    assert given is past.past
+    assert given.past is past.past.past and given.notes is past.past.notes
     # Sessions without a report on disk are compared, and none is listed as an input.
     assert [item.role for item in _manifest(folder).inputs] == ["declaration"]
     past.past = _past_of(0.1)
@@ -577,3 +577,58 @@ def test_every_file_written_is_strict_json_and_reads_back(tmp_path):
         "manifest.json", "sim_task/report.json", "sim_task/test_summary/numbers.json",
         "sim_task/test_crash/numbers.json", "sim_task/test_draw/numbers.json", "sim_task/test_draw/outcomes.png"}
     assert not list((tmp_path / "reports" / "sim").glob("*.partial-*"))
+
+
+class _Reader(Summary):
+    """A block that runs last: it reads this session's other blocks' numbers."""
+
+    name = "test_reader"
+    runs_last = True
+    calls: list = []
+
+    def result(self, task, settings, past):
+        return BlockResult(metrics={"n_trials": float(len(past.this_session.numbers)), "percent_correct": None})
+
+
+def test_a_block_that_runs_last_reads_the_others_numbers(tmp_path):
+    """`history`'s path: a block that `runs_last`, declared first, runs after the others and is
+    handed their numbers as written; the others are handed none; every block, the declaration's
+    version; the report keeps the declared order; the past is read with its demos."""
+    registry = {**REGISTRY, "test_reader": _Reader}
+    _Reader.calls = []
+    declare(tmp_path / "xtasks", "sim_task", "test_reader", "test_summary", "test_skip", "test_draw")
+    past = _Past()
+    folder = _run(_view(), tmp_path, read_past=past, registry=registry)
+    report_ = _report(folder)
+    assert [entry.name for entry in report_.blocks] == ["test_reader", "test_summary", "test_skip", "test_draw"]
+    ((_, _, given),) = _Reader.calls
+    assert list(given.this_session.numbers) == ["test_summary", "test_draw"]
+    assert given.this_session.numbers["test_summary"] == _numbers(folder, "test_summary")
+    assert given.this_session.declaration_version == report_.declaration.version
+    ((_, _, other),) = Summary.calls
+    assert dict(other.this_session.numbers) == {} and other.this_session.declaration_version == \
+        report_.declaration.version
+    assert _numbers(folder, "test_reader").metrics["n_trials"] == 2
+    assert [asked[3] for asked in past.asked] == [True]
+
+
+def test_a_block_that_runs_after_another_is_handed_no_numbers_unless_it_runs_last(tmp_path):
+    """Only a block that `runs_last` is handed this session's numbers: one declared after another
+    block, which ran before it, is handed none."""
+    Summary.calls = []
+    declare(tmp_path / "xtasks", "sim_task", "test_draw", "test_summary")
+    _run(_view(), tmp_path)
+    ((_, _, given),) = Summary.calls
+    assert dict(given.this_session.numbers) == {}
+
+
+def test_a_block_that_runs_last_is_handed_a_failed_blocks_numbers_as_written(tmp_path):
+    """A block that failed in its `run` writes every metric null, and those are what is handed;
+    one skipped writes none, and is handed none."""
+    registry = {**REGISTRY, "test_reader": _Reader}
+    _Reader.calls = []
+    declare(tmp_path / "xtasks", "sim_task", "test_reader", "test_crash", "test_skip")
+    _run(_view(), tmp_path, registry=registry)
+    ((_, _, given),) = _Reader.calls
+    assert list(given.this_session.numbers) == ["test_crash"]
+    assert given.this_session.numbers["test_crash"].metrics == {"ratio": None}

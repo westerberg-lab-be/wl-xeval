@@ -11,6 +11,12 @@ and flags are not a block's job: the runner judges them from the numbers it writ
 runner fails a block whose result does not, with a reason naming the key, so a reader never meets a
 metric the catalogue does not describe, nor misses one it does.
 
+**Two optional members** (built for `history`, T12): `runs_last = True` makes the runner run the
+block after the task's other blocks and hand it their numbers (`past.this_session`), and a class
+method `use_problems(settings, declaration, used)` gives the lines `declaration.check` refuses a use
+of the block for, given the blocks the declaration uses (`used`, name to class). A class without
+them is run in the declaration's order and checked by its `Settings` alone.
+
 **`BLOCKS` holds every block**, each a module and one line at the end of this one. The block
 modules import this one for `Metric`, `Figure` and `BlockResult`, and this one imports them to
 register them, so the package's `__init__` imports this module first: whichever module a reader
@@ -129,7 +135,15 @@ def block_problems(block: type) -> list[str]:
                 lines.append(f"metrics.{key}.count: names {metric.count!r}, which is no metric of this block")
     if not callable(getattr(block, "run", None)):
         lines.append("run: missing")
+    if not isinstance(getattr(block, "runs_last", False), bool):
+        lines.append(f"runs_last: {block.runs_last!r} is not true or false")
+    if not callable(getattr(block, "use_problems", _no_problems)):
+        lines.append("use_problems: not callable")
     return lines
+
+
+def _no_problems(*_: object) -> list[str]:
+    return []
 
 
 def _number(value: Any) -> bool:
@@ -184,6 +198,7 @@ def catalogue(registry: Mapping[str, type[Block]] | None = None) -> dict:
 # The registry, filled here, after every name a block module imports from this one is defined.
 from wl_xeval.behavior_summary import BehaviorSummary  # noqa: E402
 from wl_xeval.eye_dynamics import EyeDynamics  # noqa: E402
+from wl_xeval.history import History  # noqa: E402
 from wl_xeval.outcome_grid import OutcomeGrid  # noqa: E402
 from wl_xeval.reaction_times import ReactionTimes  # noqa: E402
 from wl_xeval.session_stats import SessionStats  # noqa: E402
@@ -191,5 +206,5 @@ from wl_xeval.staircase import Staircase  # noqa: E402
 
 #: name -> block class. Adding a block is a module and one entry here.
 BLOCKS: Mapping[str, type[Block]] = types.MappingProxyType(
-    {block.name: block for block in (BehaviorSummary, EyeDynamics, OutcomeGrid, ReactionTimes, SessionStats,
-                                     Staircase)})
+    {block.name: block for block in (BehaviorSummary, EyeDynamics, History, OutcomeGrid, ReactionTimes,
+                                     SessionStats, Staircase)})

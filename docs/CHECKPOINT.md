@@ -4,7 +4,7 @@ Rewritten in place at the end of every session; what moved is in `git log`.
 
 ## Where the build is (2026-12-06)
 
-**T0 to T11 of the plan are done, with wl-xonline's XE2 and XE3.** T0 (on `main`): the repository and its skeleton, created
+**T0 to T12 of the plan are done, with wl-xonline's XE2 and XE3.** T0 (on `main`): the repository and its skeleton, created
 public under westerberg-lab-be on the PI's "Yes, create it" (2026-12-06) and registered in
 wl-orchestrator as `wl-xeval`, `scaffolded`. T1 (on `build-1`): the asks of the neighboring
 repositories, and `wl_xeval/library.py`'s first function, `library_keys`. T2 (on `build-1`): the
@@ -13,7 +13,8 @@ declaration. T4 (on `build-1`): the blocks, the report tree, the runner and `wlx
 T6: expectations, flags and the animal's past, wired into the run. T7: the first block,
 `behavior_summary`; then XE2 (the trials' array columns) and XE3 (the block `outcome_grid`). T8:
 the block `reaction_times`. Then the coordinator's ruling that a grouping key may name a task setting,
-and T9: the block `staircase`. T10: the block `session_stats`. T11: the block `eye_dynamics`.
+and T9: the block `staircase`. T10: the block `session_stats`. T11: the block `eye_dynamics`. T12:
+the block `history`, `wlxe rerun`, and figures that render the same bytes every time (wl-xonline's XO-008).
 
 - **The design** (approved by the PI, 2026-12-06):
   `docs/superpowers/specs/2026-12-06-base-analyses-design.md`.
@@ -117,6 +118,15 @@ and T9: the block `staircase`. T10: the block `session_stats`. T11: the block `e
   `session.key_column`: the trials' own column, else `setting_<name>`, else the conditions' constant.
   The package's `__init__` imports `blocks` first so the block modules and `blocks` can import each
   other (`docs/pitfalls.md` P9). Each figure is held to `polish_problems` on every fixture.
+- **The history (T12)**: `wl_xeval/history.py`, the animal's sessions on the task since its first,
+  each declared series (`<block>.<metric>` of a block the declaration uses) by session, oldest first and
+  as of its own session, with a marker wherever consecutive sessions differ in stage, config, task
+  version, declaration version or the full task; a dense run of markers is one labeled band. It
+  `runs_last`: the runner runs it after the task's other blocks and hands it their numbers
+  (`past.this_session`). A block's optional `use_problems` is asked by `declaration.check`. The runner
+  reads the past with its demos, which `Past.sessions`/`values` leave out unless asked. `wlxe rerun`
+  re-runs files oldest first. `figures.settle` keeps one layout a figure, so a figure renders the same
+  bytes every time (XO-008; `docs/pitfalls.md` P10).
 - **The array columns (XE2)**: the trials table carries `trial_number`, `target_place`,
   `target_direction_deg`, `target_eccentricity_deg` and `set_size` (drawn objects only;
   `session.ARRAY_COLUMNS`), from the rig record and, through `preproc.nwb_array_columns`, from
@@ -131,7 +141,8 @@ and T9: the block `staircase`. T10: the block `session_stats`. T11: the block `e
 
 ## What is next
 
-T12 onward, all on the branch `build-1`: the block `history`, and `wlxe rerun`. wl-xonline's T5 waited on
+T13 onward, all on the branch `build-1`: the pop-out's declaration, its expectations proposed to the PI
+(they wait on his answer), then T14's sample trees. wl-xonline's T5 waited on
 XE2 and XE3, now built here (`build-1`, unpushed until the controller pushes it). Figures show
 plain labels (`figures.label`), and groups sort naturally (`table.natural`). Run the suite locally against a checkout of
 wl-preproc's pin (`docs/pitfalls.md` P5). `main` moves only on the PI's merge, by name, after the
@@ -139,5 +150,5 @@ whole-build review and clean CI.
 
 ## Open with the PI
 
-Nothing from T0 to T11. The plan's "STOP points for the PI" section lists where the build stops for
+Nothing from T0 to T12. The plan's "STOP points for the PI" section lists where the build stops for
 him.

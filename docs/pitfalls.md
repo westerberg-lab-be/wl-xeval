@@ -79,3 +79,14 @@ package's `__init__` imports `blocks` before anything else can be read, and
 A block module imports matplotlib inside the functions that draw, never at its top, or importing
 `blocks` would load it (wl-xonline's ask XE4) (T7, 2026-12-06).
 
+
+## P10. A figure's first layout is not its last
+
+matplotlib's constrained layout is made before a figure's tick labels exist, and the next layout,
+with them, moves the axes; each later one moves them less, by fractions of a pixel that the edges
+of a translucent band still show. So a figure rendered twice gave two PNGs (wl-xonline's XO-008,
+found on `ea73276b`), and the polish check measured a different layout from the one written.
+`figures.settle` lays a figure out until its axes stop moving by a thousandth of a pixel, puts them
+exactly there, and keeps that layout; `render_png` and `polish_problems` both settle first. **A
+figure is settled once**: draw everything before it is first rendered or checked, since a title
+added afterwards gets no room (T12, 2026-12-06).

@@ -113,6 +113,9 @@ RETURNS: dict[str, str] = {
     "past": "[]",
     "runner": "[]",
     "cli": "[]",
+    # T5: the figures. A neutered `polish_problems` passes every figure, which the polish tests
+    # fail; a neutered `new_figure` or `render_png` returns no figure or bytes.
+    "figures": "[]",
 }
 
 #: Modules with nothing to neuter, and why. An entry here is a claim someone made,

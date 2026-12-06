@@ -65,8 +65,13 @@ declaration. T4 (on `build-1`): the blocks, the report tree, the runner and `wlx
   (`docs/measurements/2026-12-06-report-sizes/`). The schemas are exported in `docs/schemas/`
   and published in `wl.yaml` (`analysis-report-tree`, `analysis-declaration`, `analysis-blocks`,
   provisional). **Until T6** a declaration with expectations or watched metrics raises
-  `runner.Unwired`, and `read_past` must be passed in; **until T5** a figure cannot be rendered
-  unless `render` is passed in.
+  `runner.Unwired`, and `read_past` must be passed in.
+- **Figures (T5)**: `wl_xeval/figures.py`, the lab's colors by hex (pinned by a test, since
+  wl-style is private), `new_figure` (paper, ink, hairline spines, DejaVu Sans; the style lives in
+  the figure and its axes, never in matplotlib's global settings), `render_png` (the runner's
+  default renderer), `polish_problems` (overlapping text, text off the canvas or cut by its axes,
+  an empty axes that does not say `no_data`), `no_data` and `ecdf`. Every block's tests hold its
+  figures to `polish_problems(fig) == []`; a test holds every module's colors to the lab's hex.
 - **CI** (`.github/workflows/ci.yml`): pytest on 3.11 and 3.13 with all three checkouts required,
   the exported schemas diffed, the mutation gate on changed modules each push, the full sweep
   nightly. Every module but `__init__` is in `tools/mutation_gate.py`'s `RETURNS`. The mutation
@@ -77,7 +82,7 @@ declaration. T4 (on `build-1`): the blocks, the report tree, the runner and `wlx
 
 ## What is next
 
-T5 (figures) onward, all on the branch `build-1`; T6 wires expectations, flags and `read_past`
+T6 onward, all on the branch `build-1`; T6 wires expectations, flags and `read_past`
 into the runner (the plan's Task 6 says what T4 left it). Run the suite locally against a checkout
 of wl-preproc's pin (`docs/pitfalls.md` P5). Before `build-1` is first pushed, its history is
 rewritten so no commit holds the unscrubbed fixtures (the T2 commit `67ab911`). `main` moves only

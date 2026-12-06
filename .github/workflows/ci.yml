@@ -33,6 +33,11 @@ on:
 env:
   # The wl-preproc commit wl.yaml's `requires` pins.
   WL_PREPROC_PIN: aa743b5e88369e6bd0a7e622ee4e9ce50ccd27b9
+  # The pydantic `docs/schemas/` was exported with. Its JSON Schema output can change between
+  # releases with no change to the models, so the schema step exports with this one, in a venv of
+  # its own; the tests run on the newest pydantic `pyproject.toml` allows. Moving it means
+  # re-exporting with it and committing both in one commit (docs/pitfalls.md P7).
+  SCHEMA_PYDANTIC: "2.14.4"
 
 jobs:
   test:
@@ -86,8 +91,11 @@ jobs:
       - name: The exported schemas are current
         # `wlxe schemas export` writes docs/schemas from the models; wl.works builds against the
         # committed files, so a difference, or an exported file never committed, fails the step.
+        # Exported with SCHEMA_PYDANTIC, so a pydantic release cannot fail it on its own.
         run: |
-          wlxe schemas export docs/schemas
+          python -m venv "$RUNNER_TEMP/schemas"
+          "$RUNNER_TEMP/schemas/bin/pip" install -e . "pydantic==$SCHEMA_PYDANTIC"
+          "$RUNNER_TEMP/schemas/bin/wlxe" schemas export docs/schemas
           git add --intent-to-add docs/schemas
           git diff --exit-code docs/schemas
       - run: pytest -q

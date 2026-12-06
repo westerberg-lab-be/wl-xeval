@@ -1,0 +1,340 @@
+"""The lab's figure style, PNG rendering, and the polish check.
+
+**The colors are the lab's, by hex** (wl-style's BRAND.md §2, pinned by `tests/test_figures.py`
+because wl-style is private): figures are drawn on paper in ink, with hairline rules, and their
+series take the lab's order with teal's on-paper step. The sizes follow wl-style's
+`07-figures/westerberg-lab.mplstyle` (7 pt ticks, 8 pt labels, 1.5 pt lines, top and right
+spines off, left and bottom offset outward by 4 pt). The font is DejaVu Sans, which matplotlib
+bundles, so no font is fetched (the plan's "Figures"); the lab's own figure font, Newsreader, is
+not installed on the hosts that run this.
+
+**The style lives in the figure, not in matplotlib's global settings.** matplotlib reads its
+settings when an artist is made, which is when a block calls `ax.plot` or `ax.legend`, long after
+`new_figure` returns. So the figure `new_figure` makes, and every axes added to it, runs each of
+its public methods under the lab's complete settings (`_RC`: matplotlib's own defaults with the
+lab's over them). Nothing a process sets globally, and nothing this module sets, leaks either way.
+
+**PNG, never SVG** (the plan's "Figures"): wl.works treats a host's strings as untrusted, and a
+PNG carries no script. No `pyplot`: it keeps figures in a global registry and picks a display
+backend; these are drawn headless on Agg and freed with their last reference.
+
+**`polish_problems` is what a test holds every block's figures to** (the PI, 2026-11-20: no
+overlapping or clipped text). It draws the figure and reports text that overlaps other text, runs
+off the canvas, or is cut by its axes, and an axes that shows no data without saying so.
+"""
+
+from __future__ import annotations
+
+import functools
+import inspect
+import io
+import math
+import threading
+from collections.abc import Iterable
+from itertools import combinations
+
+import matplotlib
+import numpy as np
+from cycler import cycler
+from matplotlib.axes import Axes
+from matplotlib.backends.backend_agg import FigureCanvasAgg, RendererAgg
+from matplotlib.collections import Collection
+from matplotlib.figure import Figure
+from matplotlib.image import AxesImage
+from matplotlib.lines import Line2D
+from matplotlib.text import Text
+from matplotlib.transforms import Bbox
+
+__all__ = ["NAVY", "MAGENTA", "TEAL", "TEAL_ON_PAPER", "PAPER", "INK", "QUIET", "HAIRLINE", "VIOLET", "SKY", "SLATE",
+           "SERIES", "SERIES_ON_PAPER", "DPI", "new_figure", "render_png", "polish_problems", "no_data", "ecdf"]
+
+NAVY = "#030711"
+MAGENTA = "#C9187B"
+TEAL = "#12A5A1"
+#: Teal's step on paper, where the series teal is too light for marks that must read.
+TEAL_ON_PAPER = "#0A6E6B"
+VIOLET = "#452D81"
+SKY = "#67B2EA"
+SLATE = "#6F809A"
+PAPER = "#FAF8F3"
+#: Body ink: all text on paper.
+INK = "#16202E"
+#: Quiet gray: captions and notes, such as "no data".
+QUIET = "#55606F"
+#: Hairline gray: rules only (spines, ticks), never text.
+HAIRLINE = "#8894A6"
+
+#: The figure series, in the lab's order: navy is the primary series, and magenta marks the
+#: condition a figure exists to show.
+SERIES = (NAVY, MAGENTA, TEAL, VIOLET, SKY, SLATE)
+#: The series as drawn here: figures are on paper, so teal takes its on-paper step.
+SERIES_ON_PAPER = (NAVY, MAGENTA, TEAL_ON_PAPER, VIOLET, SKY, SLATE)
+
+#: Pixels per inch of the figure and its PNG. The report bound on a figure (2 MiB) was measured
+#: at this resolution (`docs/measurements/2026-12-06-report-sizes/`).
+DPI = 300
+
+#: The outward offset of the left and bottom spines, in points (wl-style §4 "Spines").
+SPINE_OFFSET_PT = 4.0
+
+#: matplotlib's settings that are not appearance, and are left to the process.
+_NOT_STYLE = ("backend", "backend_fallback", "interactive", "toolbar", "timezone", "webagg.", "tk.", "macosx.",
+              "keymap.", "savefig.directory", "figure.max_open_warning", "figure.hooks", "animation.")
+
+#: The lab's settings over matplotlib's own defaults, so a process's global settings cannot reach
+#: a figure drawn here.
+_RC = {key: value for key, value in matplotlib.rcParamsDefault.items() if not key.startswith(_NOT_STYLE)} | {
+    "font.family": ["DejaVu Sans"],
+    "font.sans-serif": ["DejaVu Sans"],
+    "mathtext.fontset": "dejavusans",
+    "font.size": 7.0,
+    "text.color": INK,
+    "text.usetex": False,
+    "figure.facecolor": PAPER,
+    "figure.edgecolor": PAPER,
+    "figure.dpi": DPI,
+    "figure.titlesize": 9.0,
+    "figure.titleweight": "bold",
+    "figure.labelsize": 8.0,
+    "figure.constrained_layout.use": True,
+    "savefig.facecolor": PAPER,
+    "savefig.edgecolor": PAPER,
+    "savefig.transparent": False,
+    "savefig.dpi": "figure",
+    "savefig.bbox": None,
+    "axes.facecolor": PAPER,
+    "axes.edgecolor": HAIRLINE,
+    "axes.linewidth": 0.8,
+    "axes.labelcolor": INK,
+    "axes.labelsize": 8.0,
+    "axes.labelpad": 3.2,
+    "axes.titlecolor": INK,
+    "axes.titlesize": 8.5,
+    "axes.titleweight": "bold",
+    "axes.spines.top": False,
+    "axes.spines.right": False,
+    "axes.grid": False,
+    "axes.prop_cycle": cycler(color=list(SERIES_ON_PAPER)),
+    "grid.color": HAIRLINE,
+    "grid.linewidth": 0.5,
+    "lines.linewidth": 1.5,
+    "lines.markersize": 3.4,
+    "patch.edgecolor": PAPER,
+    "patch.force_edgecolor": False,
+    "legend.frameon": False,
+    "legend.fontsize": 7.0,
+    "legend.labelcolor": INK,
+    "legend.title_fontsize": 7.0,
+}
+for _axis in ("xtick", "ytick"):
+    _RC |= {f"{_axis}.color": HAIRLINE, f"{_axis}.labelcolor": INK, f"{_axis}.labelsize": 7.0,
+            f"{_axis}.direction": "out", f"{_axis}.major.size": 3.0, f"{_axis}.major.width": 0.8,
+            f"{_axis}.minor.size": 1.8, f"{_axis}.minor.width": 0.6, f"{_axis}.major.pad": 2.1,
+            f"{_axis}.minor.pad": 2.1}
+
+#: The gid `no_data` gives its note, which is how `polish_problems` knows an axes said it.
+_NO_DATA = "wl_xeval.no_data"
+
+#: Overlap and edge tolerance, in pixels: extents touching within this are not a problem.
+_TOLERANCE_PX = 1.0
+
+#: Public methods left as matplotlib wrote them: `cla` is an alias matplotlib forbids overriding,
+#: and `get_data_ratio` is compared by identity before an axes may adjust its data limits.
+_UNWRAPPED = frozenset({"cla", "get_data_ratio"})
+
+_inside = threading.local()
+
+
+def _in_lab_rc(method):
+    """`method`, run under the lab's settings; its result's new axes adopt them too."""
+
+    @functools.wraps(method)
+    def styled(*args, **kwargs):
+        if getattr(_inside, "depth", 0):
+            return _adopt(method(*args, **kwargs))
+        _inside.depth = 1
+        try:
+            with matplotlib.rc_context(_RC):
+                return _adopt(method(*args, **kwargs))
+        finally:
+            _inside.depth = 0
+
+    return styled
+
+
+@functools.cache
+def _lab_class(base: type) -> type:
+    """`base` with every public method run under the lab's settings."""
+    names = {name for klass in base.__mro__ for name in vars(klass) if not name.startswith("_")} - _UNWRAPPED
+    namespace = {"_wl_lab": True, "__module__": base.__module__, "__qualname__": base.__qualname__}
+    for name in names:
+        member = next(vars(klass)[name] for klass in base.__mro__ if name in vars(klass))
+        if inspect.isfunction(member):
+            namespace[name] = _in_lab_rc(member)
+    return type(base.__name__, (base,), namespace)
+
+
+def _adopt(result):
+    """Give `result` the lab's style if it is a new axes. Every way of adding axes
+    (`subplots`, `subplot_mosaic`, `twinx`, `inset_axes`) ends in a call that returns one."""
+    if isinstance(result, Axes) and not getattr(type(result), "_wl_lab", False):
+        result.__class__ = _lab_class(type(result))
+        if result.name == "rectilinear":
+            for side in ("left", "bottom"):
+                result.spines[side].set_position(("outward", SPINE_OFFSET_PT))
+    return result
+
+
+def new_figure(width_in: float, height_in: float) -> Figure:
+    """A figure `width_in` by `height_in` inches on paper, in ink, laid out so text stays on it.
+
+    Axes are added to it the usual way (`fig.add_subplot()`, `fig.subplots(2, 3)`); each takes
+    the lab's style, and so does everything later drawn on it.
+    """
+    for value in (width_in, height_in):
+        if not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+            raise ValueError(f"a figure's size is a positive number of inches; got {width_in!r} by {height_in!r}")
+    with matplotlib.rc_context(_RC):
+        fig = _lab_class(Figure)(figsize=(width_in, height_in), dpi=DPI, facecolor=PAPER, edgecolor=PAPER,
+                                 layout="constrained")
+    FigureCanvasAgg(fig)
+    return fig
+
+
+def render_png(fig: Figure) -> bytes:
+    """The figure as PNG bytes, at its own size and resolution, carrying no software stamp, so
+    one figure renders to the same bytes each time."""
+    buffer = io.BytesIO()
+    with matplotlib.rc_context(_RC):
+        fig.savefig(buffer, format="png", dpi=fig.dpi, facecolor=fig.get_facecolor(),
+                    edgecolor=fig.get_edgecolor(), metadata={"Software": None})
+    return buffer.getvalue()
+
+
+def no_data(ax: Axes, text: str = "no data") -> None:
+    """Say, in the middle of `ax`, that it has nothing to show, and hide its empty frame."""
+    ax.set_axis_off()
+    ax.text(0.5, 0.5, text, transform=ax.transAxes, ha="center", va="center", color=QUIET, fontsize=8.0,
+            gid=_NO_DATA)
+
+
+def ecdf(ax: Axes, values, *, color: str, label: str) -> None:
+    """The empirical cumulative distribution of `values`' finite numbers, as a step from 0 to 1.
+
+    Missing and infinite values are left out (a block counts them in its numbers, never here).
+    With none left, nothing is drawn, so an axes holding only empty ECDFs needs `no_data`.
+    """
+    finite = np.asarray(values, dtype=float).ravel()
+    finite = np.sort(finite[np.isfinite(finite)])
+    if finite.size == 0:
+        return
+    x = np.concatenate([finite[:1], finite])
+    y = np.arange(finite.size + 1) / finite.size
+    ax.plot(x, y, drawstyle="steps-post", color=color, label=label)
+    ax.set_ylim(0.0, 1.0)
+
+
+def _drawn_texts(fig: Figure) -> tuple[list[Text], RendererAgg]:
+    """Each text artist that drawing `fig` draws, with something to show, and the renderer.
+
+    The figure is drawn once to lay it out and make the ticks its view needs, then again with each
+    text artist's `draw` watched. Watching the artist, not the renderer, is what sees multi-line
+    text: matplotlib hands the renderer such text line by line, without its artist. Tick labels
+    outside the view are never drawn, so never measured.
+    """
+    renderer = fig.canvas.get_renderer()
+    with matplotlib.rc_context(_RC):
+        fig.draw(renderer)
+        texts = fig.findobj(lambda artist: isinstance(artist, Text))
+        drawn: list[Text] = []
+
+        def watched(text: Text):
+            draw = text.draw
+
+            def draw_and_record(renderer_):
+                if text.get_visible() and text.get_text().strip():
+                    drawn.append(text)
+                return draw(renderer_)
+
+            return draw_and_record
+
+        for text in texts:
+            text.draw = watched(text)
+        try:
+            fig.draw(renderer)
+        finally:
+            for text in texts:
+                del text.draw
+    return drawn, renderer
+
+
+def _inside_box(inner: Bbox, outer: Bbox) -> bool:
+    return (inner.x0 >= outer.x0 - _TOLERANCE_PX and inner.y0 >= outer.y0 - _TOLERANCE_PX
+            and inner.x1 <= outer.x1 + _TOLERANCE_PX and inner.y1 <= outer.y1 + _TOLERANCE_PX)
+
+
+def _overlap(a: Bbox, b: Bbox) -> bool:
+    width = min(a.x1, b.x1) - max(a.x0, b.x0)
+    height = min(a.y1, b.y1) - max(a.y0, b.y0)
+    return width > _TOLERANCE_PX and height > _TOLERANCE_PX
+
+
+def _clip_region(text: Text) -> Bbox | None:
+    """Where a text that clips is cut (its clip box, in pixels), or `None` if it is not."""
+    return text.get_clip_box() if text.get_clip_on() else None
+
+
+def _shows_data(artist) -> bool:
+    """Whether a mark draws anything: a line or collection with at least one finite point."""
+    if not artist.get_visible():
+        return False
+    if isinstance(artist, Line2D):
+        xy = np.asarray(artist.get_xydata(), dtype=float)
+        return bool(xy.size) and bool(np.isfinite(xy).all(axis=1).any())
+    if isinstance(artist, Collection):
+        if not any(len(path.vertices) for path in artist.get_paths()):
+            return False
+        offsets = np.asarray(artist.get_offsets(), dtype=float)
+        return bool(offsets.size) and bool(np.isfinite(offsets).all(axis=1).any())
+    if isinstance(artist, AxesImage):
+        return artist.get_array() is not None and np.size(artist.get_array()) > 0
+    return True
+
+
+def _marks(ax: Axes) -> Iterable:
+    return [*ax.lines, *ax.collections, *ax.patches, *ax.images, *ax.tables, *ax.artists]
+
+
+def _says_no_data(ax: Axes) -> bool:
+    return any(text.get_gid() == _NO_DATA and text.get_visible() for text in ax.texts)
+
+
+def _name(ax: Axes, index: int) -> str:
+    title = next((ax.get_title(loc) for loc in ("center", "left", "right") if ax.get_title(loc)), "")
+    return f"axes {index + 1} ({title!r})" if title else f"axes {index + 1} (untitled)"
+
+
+def polish_problems(fig: Figure) -> list[str]:
+    """What keeps `fig` from being shown: text drawn over other text, text that runs off the
+    canvas or is cut by its axes, and an axes showing no data that does not say so (`no_data`).
+
+    The figure is drawn, and every text artist actually drawn (titles, labels, tick labels,
+    legend entries, notes) is measured where it landed. `[]` means polished.
+    """
+    texts, renderer = _drawn_texts(fig)
+    width, height = fig.canvas.get_width_height(physical=True)
+    canvas = Bbox.from_bounds(0, 0, width, height)
+    placed = [(text, text.get_window_extent(renderer)) for text in texts]
+    problems = []
+    for text, box in placed:
+        if not _inside_box(box, canvas):
+            problems.append(f"text {text.get_text()!r} runs off the canvas")
+        elif _clip_region(text) is not None and not _inside_box(box, _clip_region(text)):
+            problems.append(f"text {text.get_text()!r} is cut by its axes")
+    for (first, first_box), (second, second_box) in combinations(placed, 2):
+        if _overlap(first_box, second_box):
+            problems.append(f"text {first.get_text()!r} and text {second.get_text()!r} overlap")
+    for index, ax in enumerate(fig.get_axes()):
+        if ax.get_visible() and not _says_no_data(ax) and not any(_shows_data(mark) for mark in _marks(ax)):
+            problems.append(f"{_name(ax, index)} shows no data and does not say so: call no_data(ax)")
+    return problems

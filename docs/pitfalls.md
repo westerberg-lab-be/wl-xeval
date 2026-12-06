@@ -52,3 +52,13 @@ hand-break that swaps a same-length piece of text (`return 3` for `return 1`) an
 within the same second leaves the mutated `.pyc` valid, so every later run imports the break: on
 2026-12-06 (T4) a scratch copy's baseline went red on a restored `cli.py`. Run hand-breaks with
 `PYTHONDONTWRITEBYTECODE=1`, and clear `__pycache__` in the copy first.
+
+## P7. The exported schemas depend on pydantic's version
+
+`docs/schemas/` is exported from the models by pydantic, whose JSON Schema output can change
+between releases with no change to a model; CI diffs a fresh export against the committed files.
+So CI exports with one pinned pydantic (`SCHEMA_PYDANTIC` in `.github/workflows/ci.yml`, 2.14.4,
+the version T4 exported with), in a venv of its own, while the tests run on the newest pydantic
+allowed (T5, 2026-12-06). Export locally with that version
+(`.venv/bin/python -c "import pydantic; print(pydantic.VERSION)"`); to move it, re-export with
+the new version and commit both in one commit.

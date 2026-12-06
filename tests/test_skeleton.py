@@ -56,13 +56,42 @@ def test_no_retired_navy_and_no_color_words():
     ]
     assert found == [], f"retired navies written: {found}"
 
-    words = []
-    for path in sorted((ROOT / "wl_xeval").rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=str(path))):
-            if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                if node.value.strip().lower() == "navy":
-                    words.append((str(path.relative_to(ROOT)), node.lineno))
-    assert words == [], f'"navy" passed as a color (it is #000080; write #030711): {words}'
+    words = [(str(path.relative_to(ROOT)), line, value) for path in sorted((ROOT / "wl_xeval").rglob("*.py"))
+             for line, value in _strings(path) if _not_the_labs_color(value)]
+    assert words == [], f'colors not written as the lab\'s hex ("navy" is #000080; write #030711): {words}'
+
+
+def _strings(path: Path):
+    """Each string a module writes, with its line, less the names in its `__all__` (`"NAVY"` names
+    a constant there, not a color)."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    exported = {id(node) for statement in tree.body if isinstance(statement, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == "__all__" for target in statement.targets)
+                for node in ast.walk(statement)}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in exported:
+            yield node.lineno, node.value
+
+
+def _not_the_labs_color(value: str) -> bool:
+    """A color word matplotlib reads (`"navy"`, `"white"`, `"tab:blue"`, `"xkcd:..."`), or a hex
+    color that is not one of `figures`' constants."""
+    import matplotlib.colors as mcolors
+
+    from wl_xeval import figures
+
+    lab = {value.upper() for name, value in vars(figures).items()
+           if name.isupper() and isinstance(value, str) and value.startswith("#")}
+    word = value.strip().lower()
+    if word in {name.lower() for name in mcolors.CSS4_COLORS} or word.startswith(("tab:", "xkcd:")):
+        return True
+    return word.startswith("#") and mcolors.is_color_like(word) and word.upper() not in lab
+
+
+def test_the_color_check_finds_what_it_is_for():
+    assert [value for value in ("navy", " Navy ", "white", "tab:blue", "xkcd:navy", "#000080", "#0a6e6b",
+                                "#030711", "NAVY_LIKE", "center", "#1") if _not_the_labs_color(value)] == [
+        "navy", " Navy ", "white", "tab:blue", "xkcd:navy", "#000080"]
 
 
 def test_the_manifest_names_this_package():

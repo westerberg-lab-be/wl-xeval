@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 from _blocks import PNG, REGISTRY, Crasher, Drawer, EyeNeeder, Skipper, Summary, declare, render, reset
 
-from wl_xeval import report, runner, sim
+from wl_xeval import figures, report, runner, sim
+from wl_xeval.blocks import BlockResult, Figure
 from wl_xeval.past import Past
 from wl_xeval.report import BlockNumbers, ReportManifest, TaskReport
 from wl_xeval.sim import EyeTruth, SimTrial
@@ -365,10 +366,22 @@ def test_without_a_past_reader_the_run_refuses_until_t6_writes_one(tmp_path):
         _run(_view(), tmp_path, read_past=None)
 
 
-def test_without_a_renderer_figures_wait_for_t5(tmp_path):
+class _Painter(Drawer):
+    """`test_draw`, drawing a real figure in the lab's style."""
+
+    def result(self, task, settings, past):
+        fig = figures.new_figure(3.5, 2.6)
+        fig.add_subplot().plot([0, 1], [0, 1])
+        return BlockResult(metrics={"value": None}, figures=(Figure("outcomes", "Outcomes", "A line.", fig),))
+
+
+def test_without_a_renderer_figures_are_rendered_to_png(tmp_path):
     declare(tmp_path / "xtasks", "sim_task", "test_draw")
-    (entry,) = _report(_run(_view(), tmp_path, render=None)).blocks
-    assert entry.status == "failed" and "ModuleNotFoundError" in entry.reason and "figures" in entry.reason
+    folder = _run(_view(), tmp_path, render=None, registry=REGISTRY | {"test_draw": _Painter})
+    (entry,) = _report(folder).blocks
+    assert entry.status == "ran"
+    png = (folder / "sim_task" / "test_draw" / "outcomes.png").read_bytes()
+    assert png.startswith(b"\x89PNG\r\n\x1a\n") and png != PNG
 
 
 def test_run_block_isolates_one_block(tmp_path):

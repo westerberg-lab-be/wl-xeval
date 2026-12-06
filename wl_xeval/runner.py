@@ -10,7 +10,8 @@ The plan's "The run". `run` analyzes every task the file records, or only `task`
    exception `failed` with its type and message, the traceback in the block's numbers' notes, and
    the other blocks still run. A block declared `when = "online"` is wl-xonline's and is reported
    `skipped` here; `offline` and `both` run (XE1).
-3. Figures are rendered to PNG (T5's `figures.render_png`, imported when a figure is first drawn).
+3. Figures are rendered to PNG (`figures.render_png`, imported when a figure is first drawn, so a
+   command that draws nothing never loads matplotlib).
    A file over its bound (`report.BOUNDS`) fails its block, saying which bound, and is not written.
 4. Under the identifier's lock, each task's folder is replaced whole, and only its own, then the
    manifest is rewritten with those tasks' rows merged over the rows it held: a run of task A never
@@ -155,7 +156,7 @@ def _stat_input(role: str, path: Path, recorded: str, task: str | None, hashed: 
 
 
 def _render_default(figure) -> bytes:
-    from wl_xeval.figures import render_png  # T5's; until it is written this raises
+    from wl_xeval.figures import render_png  # here, not at the top: only a run that draws loads matplotlib
 
     return render_png(figure)
 

@@ -18,9 +18,9 @@ z's usual constant, not a claim that a metric is normal.
 same animal's sessions on the same task, whatever the probe (`past.read_past` reads exactly those).
 A neural metric is compared with the same animal in the same brain area, which is per insertion
 (wl-preproc's answer to P5, its `d0c19d1`). The past reports carry no area until the neural blocks
-exist (the plan's phase 2, Task N1, waiting on wl-preproc's P4), so a declaration watching a metric
-of a block that needs `NEURAL_NEEDS` is refused by the runner (`runner.Unwired`), never compared
-across areas.
+exist (the plan's phase 2, Task N1, waiting on wl-preproc's P4), so `declaration.check` refuses a
+declaration watching a metric of a block that needs `NEURAL_NEEDS`: that task alone is
+`declaration_refused`, and nothing is compared across areas.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from wl_xeval.declaration import Declaration, FlagSettings
+from wl_xeval.declaration import NEURAL_NEEDS, Declaration, FlagSettings
 from wl_xeval.expectations import shown
 from wl_xeval.report import FlagResult
 
@@ -38,8 +38,6 @@ __all__ = ["MAD_SCALE", "NEURAL_NEEDS", "flag", "watched"]
 
 #: The median absolute deviation times this estimates a normal standard deviation.
 MAD_SCALE = 1.4826
-#: A block needing any of these gives neural metrics, compared only within one brain area.
-NEURAL_NEEDS = frozenset({"units", "rf"})
 
 
 def watched(declaration: Declaration) -> list[tuple[str, FlagSettings]]:

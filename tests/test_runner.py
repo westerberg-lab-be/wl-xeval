@@ -428,16 +428,20 @@ class _Neural(Summary):
     calls: list = []
 
 
-def test_a_neural_metric_is_not_flagged_until_its_area_is_read(tmp_path):
-    """The PI's rule (2026-12-06): a neural metric is compared with the same animal in the same
-    brain area. The past carries no area until phase 2, so watching one raises before anything
-    runs or is written, never compares across areas."""
+def test_a_watched_neural_metric_refuses_its_task_alone(tmp_path):
+    """The PI's rule (2026-12-06): a neural metric is compared within one brain area, which the past
+    carries from phase 2. Watching one refuses that task's declaration; the file's other task runs."""
     declare(tmp_path / "xtasks", "sim_task", "test_neural",
             extra='\n[flags]\nwatch = ["test_neural.percent_correct"]\n')
-    with pytest.raises(runner.Unwired, match="same brain area"):
-        _run(_view(), tmp_path, registry=REGISTRY | {"test_neural": _Neural})
-    assert _Neural.calls == []
-    assert not (tmp_path / "reports").exists()
+    declare(tmp_path / "xtasks", "other_task", "test_summary")
+    folder = _run(_two_tasks(), tmp_path, registry=REGISTRY | {"test_neural": _Neural})
+    refused, analyzed = _manifest(folder).tasks
+    assert (refused.task, refused.status) == ("sim_task", "declaration_refused")
+    assert refused.lines == ["flags.watch[0]: 'test_neural.percent_correct' is a neural metric, compared only "
+                             "within one brain area, which the past reports do not carry until phase 2"]
+    assert (analyzed.task, analyzed.status) == ("other_task", "analyzed")
+    assert _report(folder, "other_task").blocks[0].status == "ran"
+    assert not (folder / "sim_task").exists() and _Neural.calls == []
     declare(tmp_path / "xtasks", "sim_task", "test_neural",
             extra='\n[[expectations]]\nid = "n"\nmetric = "test_neural.n_trials"\nat_least = 1\n'
                   'basis = "engineering: a test"\n')

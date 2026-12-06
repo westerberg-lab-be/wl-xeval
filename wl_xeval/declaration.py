@@ -46,7 +46,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from wl_xeval.session import NAME_MAX, NAME_MIN, NAME_RULE, is_name
 
-__all__ = ["DECLARATION_FILE", "FORMAT", "NAME_RULE", "NAME_MIN", "NAME_MAX", "WHEN", "LIVE_NEEDS",
+__all__ = ["DECLARATION_FILE", "FORMAT", "NAME_RULE", "NAME_MIN", "NAME_MAX", "WHEN", "LIVE_NEEDS", "NEURAL_NEEDS",
            "FlagSettings", "BlockUse", "Expectation", "Declaration", "Loaded", "Basis", "DeclarationError",
            "declaration_path", "load", "check", "version_of", "parse_basis"]
 
@@ -58,6 +58,11 @@ FORMAT = 1
 WHEN = ("online", "offline", "both")
 #: What a live source carries (XE1): the trial's record line, and nothing else yet.
 LIVE_NEEDS = frozenset({"trials"})
+#: A block needing any of these gives neural metrics, which the PI's rule (2026-12-06) compares only
+#: with the same animal in the same brain area, per insertion (wl-preproc's P5 answer, its `d0c19d1`).
+#: The past reports carry no area until the neural blocks exist (the plan's phase 2, Task N1, waiting
+#: on wl-preproc's P4), so `check` refuses watching such a metric: the refusal is the task's alone.
+NEURAL_NEEDS = frozenset({"units", "rf"})
 
 _RULE_WORDS = f"lowercase words joined by single underscores, {NAME_MIN} to {NAME_MAX} characters"
 
@@ -275,6 +280,9 @@ def _watch_lines(field: str, flags: FlagSettings, used: Mapping[str, type]) -> l
         metric, problem = _metric(qualified, used)
         if problem is None and not metric.flaggable:
             problem = f"{qualified!r} is not flaggable"
+        elif problem is None and used[qualified.partition(".")[0]].needs & NEURAL_NEEDS:
+            problem = (f"{qualified!r} is a neural metric, compared only within one brain area, which the past "
+                       "reports do not carry until phase 2")
         if problem is not None:
             lines.append(f"{field}.watch[{index}]: {problem}")
     return lines

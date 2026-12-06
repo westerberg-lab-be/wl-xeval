@@ -23,10 +23,12 @@ group is `flags.py`'s to refuse until the past carries area.
   an old report does not stop a new one. A block's `numbers.json` that cannot be read leaves that
   block's numbers out alone.
 
-Each `PastSession` read from a tree carries its `report.json` as an `Input` (role `past_report`,
-its path relative to the reports root, its size, mtime and sha256 as read), which the runner lists
-in the manifest for each report a flag compared. wl.works re-runs a file's history oldest first
-(its ask W1) because each report's flags read the reports before it.
+Each `PastSession` read from a tree carries its `report.json` and each `numbers.json` it read as an
+`Input` (role `past_report`, its path relative to the reports root, its size, mtime and sha256 of the
+bytes read). For each report a flag compared, the runner lists the `report.json` and the
+`numbers.json` the compared value came from, so a re-run with different numbers changes the inputs.
+wl.works re-runs a file's history oldest first (its ask W1) because each report's flags read the
+reports before it.
 """
 
 from __future__ import annotations
@@ -56,7 +58,8 @@ _TRANSIENT = re.compile(r"\.(partial|old)-\d+$")
 @dataclasses.dataclass(frozen=True)
 class PastSession:
     """One earlier session's report on the task: its file, when it was, and what it said.
-    `report_input` is its `report.json` as read, when it was read from a tree."""
+    `report_input` is its `report.json` as read, and `numbers_inputs` each block's `numbers.json`,
+    when it was read from a tree."""
 
     identifier: str
     session_datetime: dt.datetime | None
@@ -64,6 +67,7 @@ class PastSession:
     report: TaskReport
     numbers: Mapping[str, BlockNumbers]
     report_input: Input | None = None
+    numbers_inputs: Mapping[str, Input] = dataclasses.field(default_factory=dict)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -107,6 +111,13 @@ def _note(path: str, error: Exception, what: str = "it is left out") -> str:
     if len(text) > NOTE_CHARS:
         text = text[:NOTE_CHARS] + " [cut]"
     return f"{path} could not be read, so {what}: {text}"
+
+
+def _input(task: str, path: str, data: bytes, stat) -> Input:
+    """A past report's file as read: `path` relative to the reports root, and the sha256 of `data`."""
+    return Input(role="past_report", task=task, path=path, size=len(data),
+                 mtime_utc=dt.datetime.fromtimestamp(stat.st_mtime, dt.timezone.utc),
+                 sha256=hashlib.sha256(data).hexdigest())
 
 
 def _rank(manifest: ReportManifest) -> tuple:
@@ -161,18 +172,18 @@ def read_past(reports_root: Path, subject: str, task: str, *, include_demo: bool
         except (OSError, ValidationError) as error:
             notes.append(_note(f"{where}/{REPORT}", error))
             continue
-        numbers = {}
+        numbers, numbers_inputs = {}, {}
         for entry in report.blocks:
             if entry.numbers is None:
                 continue
             try:
-                numbers[entry.name] = BlockNumbers.model_validate_json(
-                    task_folder.joinpath(*_relative(entry.numbers).parts).read_bytes())
+                path = task_folder.joinpath(*_relative(entry.numbers).parts)
+                raw, raw_stat = path.read_bytes(), path.stat()
+                numbers[entry.name] = BlockNumbers.model_validate_json(raw)
             except (OSError, ValueError) as error:
                 notes.append(_note(f"{where}/{entry.numbers}", error, "its numbers are left out"))
-        read_as = Input(role="past_report", task=task, path=f"{where}/{REPORT}", size=len(data),
-                        mtime_utc=dt.datetime.fromtimestamp(stat.st_mtime, dt.timezone.utc),
-                        sha256=hashlib.sha256(data).hexdigest())
+                continue
+            numbers_inputs[entry.name] = _input(task, f"{where}/{entry.numbers}", raw, raw_stat)
         sessions.append(PastSession(manifest.identifier, manifest.session_datetime, manifest, report, numbers,
-                                    read_as))
+                                    _input(task, f"{where}/{REPORT}", data, stat), numbers_inputs))
     return Past(tuple(sessions), tuple(notes))

@@ -170,7 +170,8 @@ def test_a_demo_is_reported_and_left_out_of_history(tmp_path):
     _declare(tmp_path)
     later = _write(tmp_path, _view(4, 4))
     compared = [item.path for item in _manifest(later).inputs if item.role == "past_report"]
-    assert compared == [f"sim/{view.identity.identifier}/sim_task/report.json" for view in earlier]
+    assert compared == [f"sim/{view.identity.identifier}/sim_task/{name}" for view in earlier
+                        for name in ("report.json", "test_summary/numbers.json")]
     assert _report(later).flag_notes == [f"{METRIC}: z = 1.35 against 3 past sessions, within the threshold 3"]
 
 
@@ -224,8 +225,9 @@ def test_past_reports_are_listed_as_inputs(tmp_path):
     folder = _write(tmp_path, _view(5, 4))
     root = tmp_path / "reports"
     listed = [item for item in _manifest(folder).inputs if item.role == "past_report"]
-    assert [item.path for item in listed] == [f"sim/{view.identity.identifier}/sim_task/report.json"
-                                              for view in earlier]
+    assert [item.path for item in listed] == [
+        f"sim/{view.identity.identifier}/sim_task/{name}" for view in earlier
+        for name in ("report.json", "test_summary/numbers.json")]
     for item in listed:
         data = (root / item.path).read_bytes()
         assert (item.task, item.size, item.sha256) == ("sim_task", len(data), hashlib.sha256(data).hexdigest())
@@ -236,7 +238,17 @@ def test_past_reports_are_listed_as_inputs(tmp_path):
     _declare(tmp_path, extra=WATCH.replace("[flags]\n", "[flags]\nwindow = 2\n"))
     folder = _write(tmp_path, _view(5, 4))
     listed = [item.path for item in _manifest(folder).inputs if item.role == "past_report"]
-    assert listed == [f"sim/{view.identity.identifier}/sim_task/report.json" for view in earlier[-2:]]
+    assert listed == [f"sim/{view.identity.identifier}/sim_task/{name}" for view in earlier[-2:]
+                      for name in ("report.json", "test_summary/numbers.json")]
+    # A past session's numbers changed under an unchanged report.json change the inputs.
+    numbers_file = root / "sim" / earlier[-1].identity.identifier / "sim_task" / "test_summary" / "numbers.json"
+    changed = BlockNumbers.model_validate_json(numbers_file.read_bytes())
+    numbers_file.write_text(changed.model_copy(update={"metrics": {"n_trials": 4, "percent_correct": 0.5}})
+                            .model_dump_json(by_alias=True))
+    before = {item.path: item.sha256 for item in _manifest(folder).inputs}
+    after = {item.path: item.sha256 for item in _manifest(_write(tmp_path, _view(5, 4))).inputs}
+    moved = sorted(path for path in after if after[path] != before[path])
+    assert moved == [f"sim/{earlier[-1].identity.identifier}/sim_task/test_summary/numbers.json"]
     # No value this session, nothing compared: no past report is listed.
     declare(tmp_path / "xtasks", "sim_task", "test_summary:online", extra=WATCH)
     folder = _write(tmp_path, _view(5, 4))
@@ -279,6 +291,8 @@ def test_an_unreadable_report_is_left_out_with_a_note(tmp_path):
     past = read_past(tmp_path / "reports", "sim", "sim_task")
     assert _ids(past) == [ids[0], ids[3], ids[4]]
     assert past.sessions()[1].numbers == {} and past.sessions()[2].numbers == {}
+    assert past.sessions()[1].numbers_inputs == {} and past.sessions()[2].numbers_inputs == {}
+    assert list(past.sessions()[0].numbers_inputs) == ["test_summary"]
     assert len(past.notes) == 4
     assert past.notes[0].startswith(f"sim/{ids[1]}/manifest.json could not be read, so it is left out: ")
     assert past.notes[1].startswith(f"sim/{ids[2]}/sim_task/report.json could not be read, so it is left out: ")

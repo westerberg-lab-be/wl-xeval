@@ -79,10 +79,11 @@ T6: expectations, flags and the animal's past, wired into the run.
   over the declaration's), and `past.read_past` / `Past.values` (the same animal on the same task;
   a replaced canonical counted once; demos left out; `.partial-`/`.old-` folders and the lock never
   read; an unreadable report left out with a note). The runner judges and flags each task before
-  writing, lists each past report compared as a `past_report` input, and holds the manifest to its
-  bound before replacing any folder. **A watched neural metric raises `runner.Unwired`**: the PI's
-  rule compares it within one brain area (per insertion, wl-preproc's P5), which the past carries
-  only from phase 2. wl.works re-runs a file's history oldest first because flags read earlier
+  writing, lists each past report compared as `past_report` inputs, and holds the manifest to its
+  bound before replacing any folder; each past report compared is listed with the `numbers.json`
+  its value came from. **A watched neural metric is refused by `declaration.check`**, for its task
+  alone: the PI's rule compares it within one brain area (per insertion, wl-preproc's P5), which
+  the past carries only from phase 2. wl.works re-runs a file's history oldest first because flags read earlier
   reports (its W1).
 - **CI** (`.github/workflows/ci.yml`): pytest on 3.11 and 3.13 with all three checkouts required,
   the exported schemas diffed, the mutation gate on changed modules each push, the full sweep

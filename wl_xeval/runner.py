@@ -23,9 +23,9 @@ The plan's "The run". `run` analyzes every task the file records, or only `task`
    drops task B's report.
 
 The animal's past is read once a task, by `past.read_past` unless the caller passes its own
-`read_past`, and handed both to the blocks and to the flags. A watched metric of a neural block
-(`flags.NEURAL_NEEDS`) is refused by `Unwired` before any block runs: the PI's rule compares it only
-within one brain area, which the past carries no record of until phase 2 (`flags.py` says why).
+`read_past`, and handed both to the blocks and to the flags. A watched metric of a neural block is
+refused by the declaration's check (`declaration.NEURAL_NEEDS`), so that task alone is
+`declaration_refused` and the file's other tasks run.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ from wl_xeval import __version__, blocks
 from wl_xeval.blocks import Block, Figure, Skip, result_problems
 from wl_xeval.declaration import Declaration, DeclarationError, declaration_path, load
 from wl_xeval.expectations import evaluate
-from wl_xeval.flags import NEURAL_NEEDS, flag, watched
+from wl_xeval.flags import flag, watched
 from wl_xeval.library import library_keys
 from wl_xeval.past import Past, read_past as _read_past
 from wl_xeval.report import (MANIFEST, NUMBERS, REPORT, BlockEntry, BlockNumbers, DeclarationRef, ExcludedRun,
@@ -52,7 +52,7 @@ from wl_xeval.report import (MANIFEST, NUMBERS, REPORT, BlockEntry, BlockNumbers
                              write_tree)
 from wl_xeval.session import Identity, SessionView, TaskSlice
 
-__all__ = ["Provenance", "Unwired", "NEED_REASONS", "DEMO_NOTE", "UNDATED_NOTE", "PAST_NOTES", "unmet_needs",
+__all__ = ["Provenance", "NEED_REASONS", "DEMO_NOTE", "UNDATED_NOTE", "PAST_NOTES", "unmet_needs",
            "run_block", "run"]
 
 #: Why each need goes unmet, as a skipped block's reason says it.
@@ -78,10 +78,6 @@ class Provenance:
 
     wl_xeval_commit: str | None = None
     wl_xtasks_commit: str | None = None
-
-
-class Unwired(RuntimeError):
-    """A part of the run another task writes is asked for before it exists."""
 
 
 def _clip(text: str, limit: int, *, keep_end: bool = False) -> str:
@@ -177,20 +173,10 @@ UNDATED_NOTE = "this session has no date, so no earlier session is compared with
 PAST_NOTES = 5
 
 
-def _neural_watch(declaration: Declaration, registry: Mapping[str, type[Block]], relative: str) -> None:
-    """Refuse a watched metric of a neural block (`flags.py`, "The comparison group")."""
-    for metric, _ in watched(declaration):
-        block = registry[metric.partition(".")[0]]
-        if block.needs & NEURAL_NEEDS:
-            raise Unwired(
-                f"{relative} watches {metric}, a neural metric, which is compared only with the same animal's "
-                "sessions in the same brain area (the PI, 2026-12-06); the past reports carry no area until the "
-                "neural blocks are built (the plan's phase 2, Task N1, waiting on wl-preproc's P4)")
-
-
 def _compare(declaration: Declaration, registry: Mapping[str, type[Block]], numbers: Mapping[str, BlockNumbers],
              past: Past, identity: Identity) -> tuple[list[FlagResult], list[str], list[Input]]:
-    """Each watched metric against the past: the flags, the notes, and the past reports compared."""
+    """Each watched metric against the past: the flags, the notes, and the past reports compared (each
+    `report.json` with the `numbers.json` of each block whose value it gave)."""
     watch = watched(declaration)
     if not watch:
         return [], [], []
@@ -198,7 +184,7 @@ def _compare(declaration: Declaration, registry: Mapping[str, type[Block]], numb
         return [], [DEMO_NOTE], []
     if identity.session_datetime is None:
         return [], [UNDATED_NOTE], []
-    flags, notes, compared = [], [], set()
+    flags, notes, compared = [], [], {}
     for metric, settings in watch:
         block, _, name = metric.partition(".")
         value = numbers[block].metrics.get(name) if block in numbers else None
@@ -209,9 +195,14 @@ def _compare(declaration: Declaration, registry: Mapping[str, type[Block]], numb
         else:
             flags.append(result)
         if value is not None:
-            compared.update(identifier for identifier, _ in history[-settings.window:])
-    inputs = [session.report_input for session in past.sessions(identity.session_datetime)
-              if session.identifier in compared and session.report_input is not None]
+            for identifier, _ in history[-settings.window:]:
+                compared.setdefault(identifier, set()).add(block)
+    inputs = []
+    for session in past.sessions(identity.session_datetime):
+        if session.identifier in compared and session.report_input is not None:
+            inputs.append(session.report_input)
+            # A value compared came from a numbers file read, so each block compared has its input.
+            inputs += [session.numbers_inputs[block] for block in sorted(compared[session.identifier])]
     return flags, notes, inputs
 
 
@@ -255,7 +246,6 @@ def _analyze(view: SessionView, slice_: TaskSlice, *, xtasks_root: Path, reports
     if len(slice_.trials) == 0:
         return _Task(row("no_trials", NEED_REASONS["trials"]), None, inputs)
     declaration = loaded.declaration
-    _neural_watch(declaration, registry, relative)
 
     past = read_past(reports_root, view.identity.subject, name)
     notes += _past_notes(past)

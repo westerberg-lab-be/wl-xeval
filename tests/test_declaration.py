@@ -218,6 +218,43 @@ def test_each_refusal_is_one_line(tmp_path, case):
     assert lines[0].startswith(f"{field}: "), lines
 
 
+class StubNeural:
+    name = "stub_neural"
+    version = 1
+    needs = frozenset({"trials", "units"})
+
+    class Settings(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+
+    metrics = {"firing_rate_hz": StubMetric("Hz")}
+
+
+class StubMapped(StubNeural):
+    name = "stub_mapped"
+    needs = frozenset({"trials", "rf"})
+
+
+def test_a_watched_neural_metric_is_refused_until_its_area_is_read():
+    """The PI's rule (2026-12-06): a neural metric is compared only within one brain area, which the
+    past reports carry from phase 2. Until then a declaration watching one is refused, by the check,
+    so only its own task is (never the whole file's run)."""
+    registry = REGISTRY | {"stub_neural": StubNeural, "stub_mapped": StubMapped}
+    declaration = d.Declaration(
+        format=1, task="stub_task", title="t", designed_by=(),
+        flags=d.FlagSettings(watch=("stub_summary.percent_correct", "stub_neural.firing_rate_hz")),
+        blocks=[d.BlockUse(name="stub_summary"), d.BlockUse(name="stub_neural"),
+                d.BlockUse(name="stub_mapped", flags=d.FlagSettings(watch=("stub_mapped.firing_rate_hz",)))])
+    lines = d.check(declaration, library_keys=None, registry=registry)
+    assert lines == [
+        "flags.watch[1]: 'stub_neural.firing_rate_hz' is a neural metric, compared only within one brain area, "
+        "which the past reports do not carry until phase 2",
+        "blocks[2].flags.watch[0]: 'stub_mapped.firing_rate_hz' is a neural metric, compared only within one brain "
+        "area, which the past reports do not carry until phase 2"]
+    unwatched = declaration.model_copy(update={"flags": d.FlagSettings(), "blocks": declaration.blocks[:2]})
+    assert d.check(unwatched, library_keys=None, registry=registry) == []
+    assert d.NEURAL_NEEDS == frozenset({"units", "rf"})
+
+
 def test_the_full_fixture_is_clean(tmp_path):
     """Each refusal above edits a declaration that loads, so its one line is the edit's."""
     for fixture in ("minimal", "full"):

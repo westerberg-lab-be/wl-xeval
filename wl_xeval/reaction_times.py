@@ -49,6 +49,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from wl_xeval.behavior_summary import fraction, group_label, in_trial_order, present_columns
 from wl_xeval.blocks import BlockResult, Figure, Metric, Skip
 from wl_xeval.outcome_grid import key_part, object_column, whole_numbers
+from wl_xeval.session import key_column
 from wl_xeval.table import Table, plain
 
 if TYPE_CHECKING:
@@ -127,15 +128,17 @@ class ReactionTimes:
         outcomes: tuple[str, ...] = Field(default=("correct",), description=_builders(
             "The outcomes of the trials considered."))
         by: tuple[str, ...] = Field(default=(), description=_builders(
-            "The trial columns the groups are made by; none, and every considered trial is one group."))
+            "The keys the groups are made by, each a trial column or a task setting by its own name; none, and "
+            "every considered trial is one group."))
         disagree_s: float = Field(default=0.020, ge=0.0, description=_builders(
             "How far apart, in seconds, the offline and the rig's reaction times may be and still agree."))
         floor_s: float = Field(default=0.080, ge=0.0, description=_builders(
             "Reaction times under this, in seconds, are counted in share_below_floor."))
         slope_by: str | None = Field(default=None, description=_builders(
-            "The trial column of numbers (the set size) the slope is over; none, and there is no slope."))
+            "The key of numbers (the set size) the slope is over, a trial column or a task setting by its own "
+            "name; none, and there is no slope."))
         slope_where: dict[str, str] = Field(default_factory=dict, description=_builders(
-            "The trials the slope is over: each column's value, as text, equal to the one given."))
+            "The trials the slope is over: each key's value, as text, equal to the one given."))
 
     metrics = {
         "median_rt_s": Metric("s", "The median offline reaction time over the considered trials that have one.",
@@ -173,7 +176,7 @@ class ReactionTimes:
         disagreement = [_disagreement(rt, rig_rt, why, settings.disagree_s, compared)
                         for rt, rig_rt, why in zip(rts, rig, missing, strict=True)]
 
-        kept, by_notes = present_columns(trials, settings.by)
+        trials, kept, by_notes = present_columns(trials, settings.by, task.session.conditions)
         notes += by_notes
         whole = {name: whole_numbers(trials[name]) for name in kept}
         per_trial = Table({
@@ -184,7 +187,7 @@ class ReactionTimes:
 
         found = rts[np.isfinite(rts)]
         n_compared = sum(kind is not None for kind in disagreement)
-        the_slope, slope_notes = slope(trials, rts, settings.slope_by, settings.slope_where)
+        the_slope, slope_notes = slope(trials, rts, settings.slope_by, settings.slope_where, task.session.conditions)
         notes += slope_notes
         metrics = {
             "median_rt_s": float(np.median(found)) if found.size else None,
@@ -303,21 +306,25 @@ def _spread(rts: np.ndarray) -> dict[str, float | int | None]:
             "mean": float(np.mean(found))}
 
 
-def slope(trials: Table, rts: np.ndarray, by: str | None, where: Mapping[str, str]
-          ) -> tuple[float | None, list[str]]:
-    """The least-squares slope of the median reaction time over the numbers in column `by`, over
-    the trials whose columns in `where` read as given (`group_label`'s text); None, with a note,
-    where fewer than two levels hold a reaction time."""
+def slope(trials: Table, rts: np.ndarray, by: str | None, where: Mapping[str, str],
+          conditions: Mapping[str, Mapping[str, object]]) -> tuple[float | None, list[str]]:
+    """The least-squares slope of the median reaction time over the numbers in key `by`, over
+    the trials whose keys in `where` read as given (`group_label`'s text); None, with a note,
+    where fewer than two levels hold a reaction time. Each key is a trial column or a task setting
+    by its own name, as a `by` key is (`session.key_column`)."""
     if by is None:
         return None, []
+    columns = {}
     for name in (by, *where):
-        if not trials.has(name):
-            return None, [f"slope: the trials have no column {name!r}, so there is no slope"]
+        found = key_column(trials, name, conditions)
+        if found is None:
+            return None, [f"slope: the trials have no column or setting {name!r}, so there is no slope"]
+        columns[name] = found[1]
     mask = np.isfinite(rts)
     for name, wanted in where.items():
-        mask &= np.array([group_label((value,)) == wanted for value in trials[name]], dtype=bool)
+        mask &= np.array([group_label((value,)) == wanted for value in columns[name]], dtype=bool)
     levels: dict[float, list[float]] = {}
-    for value, rt in zip(trials[by][mask], rts[mask], strict=True):
+    for value, rt in zip(columns[by][mask], rts[mask], strict=True):
         value = plain(value)
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             levels.setdefault(float(value), []).append(float(rt))

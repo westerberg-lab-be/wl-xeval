@@ -69,7 +69,8 @@ class OutcomeGrid:
     class Settings(BaseModel):
         model_config = ConfigDict(extra="forbid")
 
-        #: The trial columns whose values make the cells; the last goes across the figure.
+        #: The keys whose values make the cells (trial columns, or task settings by name); the last goes
+        #: across the figure.
         by: tuple[str, ...] = ("condition", "target_place")
         #: The answered outcomes that are a right answer (`behavior_summary`'s default).
         correct: tuple[str, ...] = CORRECT
@@ -83,7 +84,7 @@ class OutcomeGrid:
 
     def run(self, task: TaskSlice, settings: BaseModel, past: Past) -> BlockResult:
         trials = task.trials
-        kept, notes = present_columns(trials, settings.by)
+        trials, kept, notes = present_columns(trials, settings.by, task.session.conditions)
         whole = {name: whole_numbers(trials[name]) for name in kept}
         outcomes = np.asarray(trials["outcome"], dtype=object)
         order = outcome_order(outcomes)

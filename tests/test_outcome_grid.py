@@ -135,7 +135,7 @@ def test_the_groups_are_a_setting_and_a_missing_column_is_named():
     assert result.metrics["n_cells"] == 2
     result = _run(_popout(), by=("condition", "nonesuch"))
     assert [row["condition"] for row in result.tables["cells"].rows()] == ["alone", "crowd"]
-    assert result.notes == ("by: the trials have no column 'nonesuch', so it is left out of the groups",)
+    assert result.notes == ("by: the trials have no column or setting 'nonesuch', so it is left out of the groups",)
     whole = _run(_popout(), by=()).tables["cells"].rows()
     assert len(whole) == 1 and whole[0]["n"] == 9 and whole[0]["percent_correct"] == 5 / 8
 

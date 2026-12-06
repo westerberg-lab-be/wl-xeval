@@ -273,7 +273,7 @@
         "properties": {
           "by": {
             "default": [],
-            "description": "The trial columns the groups are made by; none, and every considered trial is one group. The builder's default, not a decision of the PI's.",
+            "description": "The keys the groups are made by, each a trial column or a task setting by its own name; none, and every considered trial is one group. The builder's default, not a decision of the PI's.",
             "items": {
               "type": "string"
             },
@@ -366,14 +366,14 @@
               }
             ],
             "default": null,
-            "description": "The trial column of numbers (the set size) the slope is over; none, and there is no slope. The builder's default, not a decision of the PI's.",
+            "description": "The key of numbers (the set size) the slope is over, a trial column or a task setting by its own name; none, and there is no slope. The builder's default, not a decision of the PI's.",
             "title": "Slope By"
           },
           "slope_where": {
             "additionalProperties": {
               "type": "string"
             },
-            "description": "The trials the slope is over: each column's value, as text, equal to the one given. The builder's default, not a decision of the PI's.",
+            "description": "The trials the slope is over: each key's value, as text, equal to the one given. The builder's default, not a decision of the PI's.",
             "title": "Slope Where",
             "type": "object"
           },

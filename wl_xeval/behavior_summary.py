@@ -27,8 +27,11 @@ null) are no catch.
 order. The session's bins (`over_session`) are `bin_trials` consecutive trials, answered or not,
 by trial number.
 
-**A `by` column the trials lack is left out of the groups, and a note says so**, rather than
-failing the block (the PI, 2026-10-11: warn, refuse rarely).
+**A `by` key is a trial column or a task setting's own name** (the coordinator's ruling,
+2026-12-06), resolved by `present_columns`, the key helper every block that groups shares: the
+trials' own column, else the setting's `setting_<name>`, else its conditions' constant
+(`session.key_column`). **A key found nowhere is left out of the groups, and a note says so**,
+rather than failing the block (the PI, 2026-10-11: warn, refuse rarely).
 
 **Importing this module loads no matplotlib** (wl-xonline's ask XE4: `blocks` imports it to
 register it): the figures are drawn by functions that import `figures` when they are called.
@@ -36,13 +39,14 @@ register it): the figures are drawn by functions that import `figures` when they
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
 from wl_xeval.blocks import BlockResult, Figure, Metric
+from wl_xeval.session import key_column
 from wl_xeval.table import Table, plain
 
 if TYPE_CHECKING:
@@ -111,12 +115,20 @@ def fraction(numerator: int, denominator: int) -> float | None:
     return numerator / denominator if denominator else None
 
 
-def present_columns(trials: Table, by: Sequence[str]) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """The `by` columns the trials have, in order, and a note for each they lack."""
-    kept = tuple(name for name in by if trials.has(name))
-    notes = tuple(f"by: the trials have no column {name!r}, so it is left out of the groups"
-                  for name in by if not trials.has(name))
-    return kept, notes
+def present_columns(trials: Table, by: Sequence[str], conditions: Mapping[str, Mapping[str, object]]
+                    ) -> tuple[Table, tuple[str, ...], tuple[str, ...]]:
+    """The shared key helper: `trials` with a column for each `by` key (`session.key_column`: a
+    trial column, or a task setting by its own name, held as `setting_<name>`), the keys' column
+    names in order, and a note for each key neither the trials nor their conditions hold."""
+    found = {name: key_column(trials, name, conditions) for name in by}
+    added = {column: values for column, values in (item for item in found.values() if item is not None)
+             if not trials.has(column)}
+    if added:
+        trials = Table({**{name: trials[name] for name in trials.columns}, **added})
+    kept = tuple(dict.fromkeys(item[0] for item in found.values() if item is not None))
+    notes = tuple(f"by: the trials have no column or setting {name!r}, so it is left out of the groups"
+                  for name, item in found.items() if item is None)
+    return trials, kept, notes
 
 
 def in_trial_order(trials: Table) -> Table:
@@ -172,7 +184,7 @@ class BehaviorSummary:
         answered: tuple[str, ...] = ANSWERED
         #: How many of the last answered trials `percent_correct_last_n` is over.
         last_n: int = Field(default=50, ge=1)
-        #: The trial columns `by_group` and the outcome bars group by.
+        #: The keys `by_group` and the outcome bars group by: trial columns, or task settings by name.
         by: tuple[str, ...] = ("block_type",)
         #: How many consecutive trials each of `over_session`'s bins holds.
         bin_trials: int = Field(default=50, ge=1)
@@ -220,7 +232,7 @@ class BehaviorSummary:
               "share": fraction(int((outcomes == outcome).sum()), n_trials)} for outcome in order],
             columns=("outcome", "family", "n", "share"))
 
-        kept, notes = present_columns(trials, settings.by)
+        trials, kept, notes = present_columns(trials, settings.by, task.session.conditions)
         groups = trials.groups(kept)
         group_rows = []
         for key, rows in groups:

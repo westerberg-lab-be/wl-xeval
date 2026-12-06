@@ -186,7 +186,7 @@ def test_a_by_column_the_trials_lack_is_named_and_left_out():
     result = _run(_synthetic(["correct", "wrong_target"]), by=("block_type", "nonesuch"))
     assert result.tables["by_group"].rows() == [
         {"block_type": "Main", "n": 2, "n_answered": 2, "percent_correct": 0.5}]
-    assert result.notes == ("by: the trials have no column 'nonesuch', so it is left out of the groups",)
+    assert result.notes == ("by: the trials have no column or setting 'nonesuch', so it is left out of the groups",)
     result = _run(_synthetic(["correct"]), by=("nonesuch", "other"))
     assert result.tables["by_group"].rows() == [{"n": 1, "n_answered": 1, "percent_correct": 1.0}]
     assert len(result.notes) == 2
@@ -395,3 +395,14 @@ def test_the_block_imports_first_without_wl_preproc_or_matplotlib():
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "[]"
+
+
+def test_a_key_named_twice_groups_once():
+    from wl_xeval.behavior_summary import present_columns
+
+    view = sim.synthetic_session([SimTrial("correct", settings={"odd_color": c}) for c in ("red", "green")])
+    task = view.for_task("sim_task")
+    trials, kept, notes = present_columns(task.trials, ("odd_color", "setting_odd_color", "condition"),
+                                          view.conditions)
+    assert (kept, notes) == (("setting_odd_color", "condition"), ())
+    assert trials.columns == task.trials.columns

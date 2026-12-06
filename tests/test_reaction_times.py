@@ -305,7 +305,7 @@ def test_a_group_without_reaction_times_is_kept_and_a_missing_by_column_is_named
     rows = result.tables["by_group"].rows()
     assert [(row["block_type"], row["n_considered"], row["n"], row["p50"], row["mean"]) for row in rows] == [
         ("A", 1, 1, pytest.approx(0.2), pytest.approx(0.2)), ("B", 1, 0, None, None)]
-    assert result.notes == ("by: the trials have no column 'nonesuch', so it is left out of the groups",)
+    assert result.notes == ("by: the trials have no column or setting 'nonesuch', so it is left out of the groups",)
     whole = _run(_session(trials, [_saccade(1, 0.2)])).tables["by_group"].rows()
     assert len(whole) == 1 and (whole[0]["n_considered"], whole[0]["n"]) == (2, 1)
 
@@ -365,7 +365,7 @@ def test_the_slope_needs_two_levels_and_says_why_not():
         where = {"slope_where": {"nonesuch": "x"}} if name == "block_type" else {}
         result = _run(_search({4: 0.2, 8: 0.3}), slope_by=name, **where)
         assert result.metrics["slope_s_per_item"] is None
-        assert result.notes == ("slope: the trials have no column 'nonesuch', so there is no slope",)
+        assert result.notes == ("slope: the trials have no column or setting 'nonesuch', so there is no slope",)
     text_levels = _run(_search({4: 0.2, 8: 0.3}), slope_by="block_type")
     assert text_levels.metrics["slope_s_per_item"] is None
 

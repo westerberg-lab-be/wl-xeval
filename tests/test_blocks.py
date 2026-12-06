@@ -149,3 +149,75 @@ def test_settings_models_forbid_unknown_keys_in_the_test_blocks():
     assert (entry.status, numbers) == ("failed", None)
     assert entry.reason.startswith("its settings are refused: ") and "last_m" in entry.reason
 
+
+
+#: The settings each grouping block needs beyond its defaults.
+_BASE = {"reaction_times": {"go_code": sim.GO_CODE}}
+
+
+def _keyed_slice():
+    """Six answered trials with a saccade each: `odd_color` varies, `ring` never does (it is the
+    conditions' alone), and `items` is a number that varies."""
+    colors, items = ("red", "green", "red", "green", "red", "green"), (4, 4, 8, 8, 12, 12)
+    trials = [SimTrial("correct", target_place=0, set_size=6, settings={"odd_color": color, "ring": 8, "items": n})
+              for color, n in zip(colors, items, strict=True)]
+    truths = [sim.EyeTruth(k, 0.15 + 0.01 * k, (10.0, 0.0), (), 1.0) for k in range(1, 7)]
+    view = sim.with_synthetic_eye(sim.synthetic_session(trials), truths)
+    return view.for_task("sim_task")
+
+
+def _grouping_blocks():
+    return {name: block for name, block in blocks.BLOCKS.items() if "by" in block.Settings.model_fields}
+
+
+def _keyed_run(block, by):
+    settings = block.Settings(**{**_BASE.get(block.name, {}), "by": by})
+    return block().run(_keyed_slice(), settings, Past.empty())
+
+
+def _tables(result):
+    return {name: table.rows() for name, table in result.tables.items()}
+
+
+def test_every_grouping_block_takes_a_setting_by_its_own_name():
+    """The coordinator's ruling (2026-12-06): a `by` key may be a task setting's own name, resolved
+    to its `setting_<name>` column by the shared key helper, in every block that groups."""
+    grouping = _grouping_blocks()
+    assert {"behavior_summary", "outcome_grid", "reaction_times"} <= set(grouping)
+    for name, block in grouping.items():
+        by_name, by_column = _keyed_run(block, ("odd_color",)), _keyed_run(block, ("setting_odd_color",))
+        assert _tables(by_name) == _tables(by_column), name
+        assert by_name.notes == by_column.notes and not any("odd_color'" in note for note in by_name.notes), name
+        keyed = [rows for rows in _tables(by_name).values() if rows and "setting_odd_color" in rows[0]]
+        assert keyed and all({row["setting_odd_color"] for row in rows} == {"red", "green"} for rows in keyed), name
+        assert _tables(by_name) != _tables(_keyed_run(block, ())), name
+
+
+def test_every_grouping_block_takes_a_setting_that_never_varied():
+    """A setting held only as its conditions' constant groups as one value, under `setting_<name>`,
+    rather than being left out as missing."""
+    for name, block in _grouping_blocks().items():
+        result = _keyed_run(block, ("ring",))
+        assert not any("'ring'" in note for note in result.notes), name
+        keyed = [rows for rows in _tables(result).values() if rows and "setting_ring" in rows[0]]
+        assert keyed and all({row["setting_ring"] for row in rows} == {8} for rows in keyed), name
+        missing = _keyed_run(block, ("nonesuch",))
+        assert "by: the trials have no column or setting 'nonesuch', so it is left out of the groups" in \
+            missing.notes, name
+
+
+def test_the_slope_takes_a_setting_by_its_own_name():
+    from wl_xeval.reaction_times import ReactionTimes
+
+    def slope(**these):
+        settings = ReactionTimes.Settings(go_code=sim.GO_CODE, **these)
+        return ReactionTimes().run(_keyed_slice(), settings, Past.empty())
+
+    by_name = slope(slope_by="items", slope_where={"odd_color": "red"})
+    assert by_name.metrics["slope_s_per_item"] == pytest.approx(
+        slope(slope_by="setting_items", slope_where={"setting_odd_color": "red"}).metrics["slope_s_per_item"])
+    # Red trials 1, 3, 5 have 4, 8, 12 items and saccades 0.16, 0.18, 0.20 s after the go.
+    assert by_name.metrics["slope_s_per_item"] == pytest.approx(0.005)
+    assert [note for note in by_name.notes if note.startswith("slope")] == []
+    assert [note for note in slope(slope_by="ring").notes if note.startswith("slope")] == [
+        "slope: one level of 'ring' holds a reaction time, and a slope takes two or more"]

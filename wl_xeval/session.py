@@ -82,6 +82,9 @@ class Identity:
 #: array has no places of its own (each eye's are its own), so its four are null.
 ARRAY_COLUMNS = ("trial_number", "target_place", "target_direction_deg", "target_eccentricity_deg", "set_size")
 
+#: A trial column holding a setting whose value varied across the session's trials: `setting_<name>`.
+SETTING_PREFIX = "setting_"
+
 
 def array_columns(target: int | None, places, says_drawn: bool) -> dict[str, object]:
     """The four array columns after `trial_number`, from the array's `target` (None for none) and
@@ -145,6 +148,34 @@ def _encoded(value: object) -> str:
     return json.dumps(value, sort_keys=True, default=str)
 
 
+def _as_held(value: object) -> object:
+    """A setting's value as a trial column holds it: an object or a list as its JSON text."""
+    return _encoded(value) if isinstance(value, (dict, list)) else value
+
+
+def key_column(trials: Table, name: str, conditions: Mapping[str, Mapping[str, object]]
+               ) -> tuple[str, np.ndarray] | None:
+    """A grouping key's column, as `(column name, values)`. **A key may be a task setting's own
+    name** (the coordinator's ruling, 2026-12-06), so a declaration uses the task's names
+    (`odd_color`): the key is the trials' own column `name` if they have one (so `set_size` is the
+    array's drawn count); else the setting's column `setting_<name>`; else, for a setting the
+    session holds only as its conditions' constants (it never varied), each trial's condition's
+    constant, under the column name `setting_<name>` it would have had. A name written with the
+    prefix is read as its setting's. None when neither the trials nor their conditions hold it."""
+    if trials.has(name):
+        return name, trials[name]
+    setting = name.removeprefix(SETTING_PREFIX)
+    column = SETTING_PREFIX + setting
+    if trials.has(column):
+        return column, trials[column]
+    held = [conditions.get(plain(condition), {}) for condition in trials["condition"]] if trials.has("condition") \
+        else []
+    if not any(setting in constants for constants in held):
+        return None
+    return column, Table({column: [_as_held(constants[setting]) if setting in constants else None
+                                   for constants in held]})[column]
+
+
 def split_settings(conditions: Sequence[str], params: Sequence[Mapping[str, object]]
                    ) -> tuple[dict[str, list], dict[str, dict[str, object]]]:
     """Each trial's settings, split as the session model holds them: a `setting_<name>` column
@@ -155,9 +186,7 @@ def split_settings(conditions: Sequence[str], params: Sequence[Mapping[str, obje
     columns: dict[str, list] = {}
     for name in names:
         if len({_encoded(trial[name]) if name in trial else None for trial in params}) > 1:
-            columns[f"setting_{name}"] = [
-                (_encoded(trial[name]) if isinstance(trial[name], (dict, list)) else trial[name])
-                if name in trial else None for trial in params]
+            columns[SETTING_PREFIX + name] = [_as_held(trial[name]) if name in trial else None for trial in params]
     by_condition: dict[str, list[Mapping[str, object]]] = {}
     for condition, trial in zip(conditions, params, strict=True):
         by_condition.setdefault(condition, []).append(trial)
@@ -240,7 +269,7 @@ class TaskSlice:
         """Each trial's value of setting `name`: its own `setting_<name>`, else its condition's
         constant, else missing. Numbers come back as floats with NaN for missing; anything else as
         an object array with `""` for missing."""
-        column = f"setting_{name}"
+        column = SETTING_PREFIX + name
         own = self.trials[column] if self.trials.has(column) else None
         values = []
         for row, condition in enumerate(self.trials["condition"]):

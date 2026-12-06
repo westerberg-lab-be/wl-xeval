@@ -49,6 +49,8 @@ from matplotlib.lines import Line2D
 from matplotlib.text import Text
 from matplotlib.transforms import Bbox
 
+from wl_xeval import session
+
 __all__ = ["NAVY", "MAGENTA", "TEAL", "TEAL_ON_PAPER", "PAPER", "INK", "QUIET", "HAIRLINE", "VIOLET", "SKY", "SLATE",
            "SERIES", "SERIES_ON_PAPER", "FONTS", "DPI", "LABELS", "SETTING_PREFIX", "label", "phrase", "names",
            "new_figure", "render_png", "polish_problems", "no_data", "ecdf"]
@@ -107,7 +109,7 @@ LABELS: dict[str, str] = {
     "outcome": "Outcome",
 }
 #: A trial column holding a setting that varied: `setting_<name>`, shown by its setting's name.
-SETTING_PREFIX = "setting_"
+SETTING_PREFIX = session.SETTING_PREFIX
 
 
 def label(name: str) -> str:

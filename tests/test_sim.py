@@ -93,3 +93,12 @@ def test_synthetic_pupil_holds_its_value_through_each_trial_at_500_hz():
     assert twice.identity.synthetic == ("session", "eye")
     with pytest.raises(KeyError, match="99"):
         sim.with_synthetic_eye(view, [EyeTruth(99, 0.2, (1.0, 1.0), (), 1.0)])
+
+
+def test_a_synthetic_trial_carries_its_array_columns():
+    view = sim.synthetic_session([SimTrial("correct", target_place=2, target_direction_deg=90.0,
+                                           target_eccentricity_deg=8.0, set_size=6), SimTrial("abort")])
+    rows = view.trials.rows()
+    assert [row["trial_number"] for row in rows] == [row["trial_id"] for row in rows] == [1, 2]
+    assert [(row["target_place"], row["target_direction_deg"], row["target_eccentricity_deg"], row["set_size"])
+            for row in rows] == [(2, 90.0, 8.0, 6), (None, None, None, None)]

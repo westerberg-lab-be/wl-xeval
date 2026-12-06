@@ -66,6 +66,47 @@ class Identity:
     synthetic: tuple[str, ...] = ()
 
 
+#: The trial's array, as columns of the trials table (wl-xonline's ask XE2), after the record's own
+#: columns on every path (the rig record, the NWB, `sim.py`, the live stream):
+#: - `trial_number`: the line's own, counted from 1 across the session (the trial's `trial_id`), so a
+#:   live row and an offline row join on it;
+#: - `target_place`: the index, among the array's places, of the one the trial declares the target;
+#: - `target_direction_deg` and `target_eccentricity_deg`: that place's true polar angle and
+#:   eccentricity, as the record writes them (wl-xcon's `direction`, wl-preproc's `polar`);
+#: - `set_size`: the objects the array drew. **A place left empty (`drawn` false, a `Blank`) is not
+#:   counted**; a task whose set size is a setting also has `setting_set_size`, which may count both.
+#: A trial with no array, or more than one (which names no one target), has all four null; a catch
+#: (an array found by none, `target` null) has the three target columns null and its `set_size`;
+#: an array whose places could not be resolved (`objects` null) has all four null; and a place
+#: whose `drawn` is not known, in a session whose record says it, makes `set_size` null. A per-eye
+#: array has no places of its own (each eye's are its own), so its four are null.
+ARRAY_COLUMNS = ("trial_number", "target_place", "target_direction_deg", "target_eccentricity_deg", "set_size")
+
+
+def array_columns(target: int | None, places, says_drawn: bool) -> dict[str, object]:
+    """The four array columns after `trial_number`, from the array's `target` (None for none) and
+    each of its `places` as `(direction_deg, eccentricity_deg, drawn)` (None where the record says
+    none), when there is one array (`places` empty for none). `says_drawn` is whether the session's
+    record writes `drawn` on an array's objects: without it, every place was drawn (the record was
+    written before a place could be left empty)."""
+    places = list(places)
+    if not places:
+        return dict.fromkeys(ARRAY_COLUMNS[1:])
+    drawn = [shown for _, _, shown in places]
+    if not says_drawn:
+        set_size = len(places)
+    elif any(shown is None for shown in drawn):
+        set_size = None
+    else:
+        set_size = sum(1 for shown in drawn if shown)
+    if target is None or not 0 <= target < len(places):
+        return {"target_place": None, "target_direction_deg": None, "target_eccentricity_deg": None,
+                "set_size": set_size}
+    direction, eccentricity, _ = places[target]
+    return {"target_place": target, "target_direction_deg": direction, "target_eccentricity_deg": eccentricity,
+            "set_size": set_size}
+
+
 @dataclasses.dataclass(frozen=True)
 class Exclusion:
     """A run of the task left out of its slice, and why: `"marked_bad"` or `"not_selected"`."""

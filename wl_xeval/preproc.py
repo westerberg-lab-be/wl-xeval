@@ -42,6 +42,7 @@ import math
 from pathlib import Path
 from types import ModuleType
 
+from wl_xeval import session
 from wl_xeval.session import Identity, SessionView, split_settings
 from wl_xeval.table import Table
 
@@ -56,7 +57,7 @@ RUN_COLUMNS = ("run_number", "start_s", "stop_s", "task", "task_hash", "task_fil
                "config_version", "stop_kind", "marked_bad", "works_run_id")
 BLOCK_COLUMNS = ("block_id", "run_number", "block_type", "start_s", "stop_s", "n_trials")
 TRIAL_COLUMNS = ("trial_id", "run_number", "block_id", "block_type", "start_s", "stop_s", "outcome", "rig_outcome",
-                 "trial_kind", "stepped", "condition", "fluid_ml", "shaping")
+                 "trial_kind", "stepped", "condition", "fluid_ml", "shaping", *session.ARRAY_COLUMNS)
 CONTROL_COLUMNS = ("time_s", "timed_by", "kind", "run_index", "trial_index", "event_code", "detail", "by_kind")
 CHANGE_COLUMNS = ("time_s", "sequence", "name", "was", "now", "run_index", "event_code", "by_kind")
 
@@ -139,6 +140,60 @@ def _stop(end_s: float | None, last_s: float) -> float:
     return last_s if end_s is None else end_s
 
 
+def _rig_array(stimuli, says_drawn: bool) -> dict[str, object]:
+    """A trial's array columns from its line's `stimuli` (wl-preproc's `Stimulus` entries): the one
+    `show` entry with objects of its own, read by `session.array_columns`."""
+    arrays = [stimulus for stimulus in stimuli or () if stimulus.kind == "show" and stimulus.objects]
+    if len(arrays) != 1:
+        return session.array_columns(None, (), says_drawn)
+    (array,) = arrays
+    drawn = [array.objects_as_drawn[index].drawn if index < len(array.objects_as_drawn) else None
+             for index in range(len(array.objects))]
+    return session.array_columns(array.target, [(place.polar, place.eccentricity, shown)
+                                                for place, shown in zip(array.objects, drawn, strict=True)],
+                                 says_drawn)
+
+
+def _missing(value: object) -> object:
+    """A number from an NWB table, None where the table writes its missing value (NaN, or -1)."""
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return None
+    return value
+
+
+def nwb_array_columns(trial_ids, stimuli, objects) -> list[dict[str, object]]:
+    """Each trial's array columns, in the order of `trial_ids`, from the canonical NWB's `stimuli`
+    and `stimulus_objects` rows as wl-preproc writes them (`nwb/stimuli.py` and the tables'
+    columns in `nwb/rig_record.py` at `aa743b5`): the one `show` entry of a trial with objects
+    drawn once (`eye` ""), its `target` (-1 for none), each object's `polar_deg` and
+    `eccentricity_deg` (NaN for none) and, where the session writes it, `drawn` (1, 0, -1 for not
+    known). The NWB half of `read_rig_session`'s columns, which `open_nwb` reads with once
+    wl-preproc publishes its reader (ask P1); a test holds the two halves to one answer."""
+    rows = [dict(row) for row in objects]
+    says_drawn = any("drawn" in row for row in rows)
+    placed: dict[tuple[int, int], list[dict]] = {}
+    for row in rows:
+        if row.get("eye", "") == "":
+            placed.setdefault((int(row["trial_id"]), int(row["entry"])), []).append(row)
+    arrays: dict[int, list[tuple[dict, list[dict]]]] = {}
+    for entry in stimuli:
+        key = (int(entry["trial_id"]), int(entry["entry"]))
+        if entry.get("kind") == "show" and key in placed:
+            arrays.setdefault(key[0], []).append((entry, sorted(placed[key], key=lambda row: int(row["object"]))))
+    out = []
+    for trial_id in trial_ids:
+        found = arrays.get(int(trial_id), [])
+        if len(found) != 1:
+            out.append(session.array_columns(None, (), says_drawn))
+            continue
+        ((entry, places),) = found
+        out.append(session.array_columns(
+            int(entry["target"]),  # -1, none, is a place no array holds
+            [(_missing(row.get("polar_deg")), _missing(row.get("eccentricity_deg")),
+              {1: True, 0: False}.get(row.get("drawn", -1))) for row in places], says_drawn))
+    return out
+
+
 def read_rig_session(session_dir: Path, subject: str, *, identifier: str) -> SessionView:
     """The wl-xcon session at `session_dir` (the folder holding `xcon/`), for animal `subject`,
     as a `SessionView` keyed by `identifier`."""
@@ -167,6 +222,7 @@ def read_rig_session(session_dir: Path, subject: str, *, identifier: str) -> Ses
         columns=RUN_COLUMNS)
 
     timed = {trial.trial_id: trial for trial in reversed(assembly.trials)}
+    says_drawn = any("object_drawn" in stimulus.carries for trial in rig_trials for stimulus in trial.stimuli or ())
     rows, conditions, params = [], [], []
     for trial in rig_trials:
         span = timed.get(trial.number)
@@ -177,7 +233,8 @@ def read_rig_session(session_dir: Path, subject: str, *, identifier: str) -> Ses
                      "start_s": None if span is None else span.start_s, "stop_s": None if span is None else span.end_s,
                      "outcome": trial.outcome, "rig_outcome": trial.outcome, "trial_kind": trial.trial_kind,
                      "stepped": -1 if trial.stepped is None else int(trial.stepped), "condition": trial.condition,
-                     "fluid_ml": trial.fluid_ml, "shaping": trial.shaping})
+                     "fluid_ml": trial.fluid_ml, "shaping": trial.shaping, "trial_number": trial.number,
+                     **_rig_array(trial.stimuli, says_drawn)})
         conditions.append(trial.condition)
         params.append(trial.params)
     settings, constants = split_settings(conditions, params)

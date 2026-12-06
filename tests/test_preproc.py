@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ast
 import json
+import math
+import shutil
 from collections import Counter
 from pathlib import Path
 
@@ -155,3 +157,147 @@ def test_the_go_and_onset_codes_land_in_their_trials(preproc_root):
 def test_a_folder_without_a_rig_record_is_refused(preproc_root, tmp_path):
     with pytest.raises(FileNotFoundError, match="runs.jsonl"):
         preproc.read_rig_session(tmp_path, "A", identifier="none")
+
+
+# ---------------------------------------------------------------------------
+# The array columns (wl-xonline's ask XE2): the rig record and the NWB tables agree
+
+ARRAY = ("target_place", "target_direction_deg", "target_eccentricity_deg", "set_size")
+NULLS = dict.fromkeys(ARRAY)
+POPOUT = FIXTURES / "popout-standard" / "sessions" / "2027-01-14_01"
+
+
+def _nwb_rows(session_dir: Path, subject: str) -> list[dict]:
+    """The four columns as the NWB path gives them: wl-preproc's own `stimuli` and
+    `stimulus_objects` rows, built by its NWB writer's `stimulus_rows` from the same record, read
+    by `preproc.nwb_array_columns`."""
+    from wl_preproc.events.rigtrials import read_rig_trials
+    from wl_preproc.nwb.stimuli import stimulus_rows
+
+    matched = {trial.number: trial for trial in read_rig_trials(session_dir, subject).trials}
+    entries, objects, _ = stimulus_rows([{"trial_id": number} for number in matched], matched)
+    return preproc.nwb_array_columns(list(matched), entries, objects)
+
+
+def _rig_rows(session_dir: Path, subject: str) -> list[dict]:
+    view = preproc.read_rig_session(session_dir, subject, identifier="x")
+    return [{name: row[name] for name in ARRAY} for row in view.trials.rows()]
+
+
+def _place(direction: float, eccentricity: float = 8.0, drawn: object = True, **more) -> dict:
+    """One object of an array as wl-xcon's record writes it, `drawn` left out when `...`."""
+    entry = {"direction": direction, "eccentricity": eccentricity,
+             "x": eccentricity * math.cos(math.radians(direction)),
+             "y": eccentricity * math.sin(math.radians(direction)), "size_deg": 1.0, "window_deg": 1.5, **more}
+    if drawn is not ...:
+        entry["drawn"] = drawn
+    return entry
+
+
+def _array(objects, target=0, **more) -> dict:
+    return {"name": "search", "kind": "show", "frame": 503, "off": None, "changed": None, "drawn": True,
+            "unresolved": None, "x": 0.0, "y": 0.0, "eccentricity": 0.0, "direction": None, "found_by": "look",
+            "odd_place": None, "target": target, "objects": objects, **more}
+
+
+def _session_with(tmp_path: Path, stimuli: list) -> Path:
+    """reference-mac, copied, its five trial lines' `stimuli` replaced by `stimuli`, one a line."""
+    copy = tmp_path / "session"
+    shutil.copytree(REFERENCE_MAC, copy)
+    path = copy / "xcon" / "trials.jsonl"
+    lines = [json.loads(line) for line in path.read_text().splitlines()]
+    for line, entries in zip(lines, stimuli, strict=True):
+        line["stimuli"] = entries
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    return copy
+
+
+def test_the_trials_carry_the_array_columns(preproc_root):
+    view = preproc.read_rig_session(REFERENCE_MAC, "REFERENCE", identifier="reference-mac")
+    lines = [json.loads(line) for line in (REFERENCE_MAC / "xcon" / "trials.jsonl").read_text().splitlines()]
+    assert list(view.trials["trial_number"]) == [line["trial_number"] for line in lines] == [1, 2, 3, 4, 5]
+    for row, line in zip(view.trials.rows(), lines, strict=True):
+        arrays = [entry for entry in line["stimuli"] if entry["kind"] == "show" and entry.get("objects")]
+        if not arrays:
+            assert {name: row[name] for name in ARRAY} == NULLS
+            continue
+        (array,) = arrays
+        target = array["objects"][array["target"]]
+        assert (row["target_place"], row["target_direction_deg"], row["target_eccentricity_deg"],
+                row["set_size"]) == (array["target"], target["direction"], target["eccentricity"], 1)
+    assert [row["target_place"] for row in view.trials.rows()] == [0, None, 0, 0, 0]
+
+
+def test_the_rig_record_and_the_nwb_tables_agree_on_every_fixture(preproc_root):
+    sessions = [(REFERENCE_MAC, "REFERENCE"), (REFERENCE_WH, "REFERENCE"), (POPOUT, "REFERENCE"),
+                *((folder / "task" / "2027-01-14_01", "A") for folder in FUZZ)]
+    for session, subject in sessions:
+        rig = _rig_rows(session, subject)
+        assert rig == _nwb_rows(session, subject), session
+        assert len(rig) == len((session / "xcon" / "trials.jsonl").read_text().splitlines())
+    assert all(row == NULLS for row in _rig_rows(FUZZ[0] / "task" / "2027-01-14_01", "A"))
+
+
+def test_empty_places_catch_trials_and_unresolved_positions(tmp_path, preproc_root):
+    """Places left empty are not counted in `set_size`; a catch trial has no target; an array whose
+    positions could not be resolved, or an object whose look is unknown, gives nulls, never a guess.
+    Both paths say the same of each."""
+    session = _session_with(tmp_path, [
+        [_array([_place(10.0), _place(130.0, drawn=False), _place(250.0, eccentricity=6.0)], target=2)],
+        [_array([{"direction": None, "eccentricity": 0.0, "x": 0.0, "y": 0.0, "drawn": True}], target=0)],
+        [_array([_place(10.0), _place(130.0)], target=None, found_by="none", odd_place=1)],
+        [_array(None, target=None, unresolved="its objects could not be placed (no ring_radius)")],
+        [_array([_place(10.0), _place(130.0, drawn=None)], target=0)],
+    ])
+    rig = _rig_rows(session, "REFERENCE")
+    assert rig == [
+        {"target_place": 2, "target_direction_deg": 250.0, "target_eccentricity_deg": 6.0, "set_size": 2},
+        {"target_place": 0, "target_direction_deg": None, "target_eccentricity_deg": 0.0, "set_size": 1},
+        {"target_place": None, "target_direction_deg": None, "target_eccentricity_deg": None, "set_size": 2},
+        NULLS,
+        {"target_place": 0, "target_direction_deg": 10.0, "target_eccentricity_deg": 8.0, "set_size": None}]
+    assert rig == _nwb_rows(session, "REFERENCE")
+
+
+def test_two_arrays_a_per_eye_array_and_a_record_before_empty_places(tmp_path, preproc_root):
+    """Two arrays in one trial name no one target, so the columns are null; a per-eye array has no
+    places of its own, so they are null; an update is not an array put up; an entry with no places
+    is no array; a record written before places could be left empty (no object says `drawn`)
+    counts every place."""
+    per_eye = _array(None, target=0, x=None, y=None, eccentricity=None,
+                     left={"x": -0.1, "y": 0.0, "eccentricity": 0.1, "direction": 180.0,
+                           "objects": [_place(10.0, drawn=...)]},
+                     right={"x": 0.1, "y": 0.0, "eccentricity": 0.1, "direction": 0.0,
+                            "objects": [_place(10.0, drawn=...)]})
+    session = _session_with(tmp_path, [
+        [_array([_place(10.0, drawn=...)]), _array([_place(40.0, drawn=...), _place(220.0, drawn=...)])],
+        [per_eye],
+        [_array([_place(10.0, drawn=...), _place(130.0, drawn=...), _place(250.0, drawn=...)], target=1)],
+        [_array([_place(10.0, drawn=...)]) | {"kind": "update", "changed": ["looks"]}],
+        [_array([]), _array([_place(300.0, drawn=...)])],
+    ])
+    rig = _rig_rows(session, "REFERENCE")
+    assert rig == [
+        NULLS, NULLS,
+        {"target_place": 1, "target_direction_deg": 130.0, "target_eccentricity_deg": 8.0, "set_size": 3},
+        NULLS,
+        {"target_place": 0, "target_direction_deg": 300.0, "target_eccentricity_deg": 8.0, "set_size": 1}]
+    assert rig == _nwb_rows(session, "REFERENCE")
+
+
+def test_a_target_outside_its_array_is_null():
+    entries = [{"trial_id": 1, "entry": 0, "kind": "show", "target": 3}]
+    objects = [{"trial_id": 1, "entry": 0, "eye": "", "object": 0, "eccentricity_deg": 8.0, "polar_deg": 10.0}]
+    assert preproc.nwb_array_columns([1, 2], entries, objects) == [
+        {"target_place": None, "target_direction_deg": None, "target_eccentricity_deg": None, "set_size": 1},
+        NULLS]
+
+
+def test_a_target_index_the_array_does_not_hold_names_no_place():
+    from wl_xeval.session import array_columns
+
+    places = [(10.0, 8.0, True), (130.0, 8.0, True)]
+    for target in (-1, 2, None):
+        assert array_columns(target, places, True) == {
+            "target_place": None, "target_direction_deg": None, "target_eccentricity_deg": None, "set_size": 2}
+    assert array_columns(1, places, True)["target_direction_deg"] == 130.0

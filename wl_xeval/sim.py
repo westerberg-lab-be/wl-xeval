@@ -25,7 +25,7 @@ from collections.abc import Mapping, Sequence
 
 import numpy as np
 
-from wl_xeval.session import EyeView, Identity, SessionView, split_settings
+from wl_xeval.session import ARRAY_COLUMNS, EyeView, Identity, SessionView, split_settings
 from wl_xeval.table import Table
 
 #: wl-preproc's `contracts.events.Marker` values, frozen there (its spec section 4.2), written out
@@ -54,7 +54,8 @@ VALIDITY_COLUMNS = ("start_s", "stop_s", "label")
 class SimTrial:
     """One synthetic trial: what the rig scored, its block and settings, its go `go_s` after its
     start and the rig's onset `rig_rt_s` after the go, its staircase step (-1 none, 0 or 1), the
-    fluid commanded, its kind and its run."""
+    fluid commanded, its kind and its run; and its array's columns (`session.ARRAY_COLUMNS`), each
+    as given, None for a trial with no array."""
 
     outcome: str
     block_type: str = "Main"
@@ -65,6 +66,10 @@ class SimTrial:
     fluid_ml: float = 0.0
     trial_kind: str = "normal"
     run: int = 1
+    target_place: int | None = None
+    target_direction_deg: float | None = None
+    target_eccentricity_deg: float | None = None
+    set_size: int | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -105,7 +110,9 @@ def synthetic_session(trials: Sequence[SimTrial], *, subject: str = "sim",
         rows.append({"trial_id": number, "run_number": trial.run, "block_id": blocks[-1]["block_id"],
                      "block_type": trial.block_type, "start_s": start, "stop_s": stop, "outcome": trial.outcome,
                      "rig_outcome": trial.outcome, "trial_kind": trial.trial_kind, "stepped": trial.stepped,
-                     "condition": "sim", "fluid_ml": trial.fluid_ml, "shaping": None})
+                     "condition": "sim", "fluid_ml": trial.fluid_ml, "shaping": None, "trial_number": number,
+                     "target_place": trial.target_place, "target_direction_deg": trial.target_direction_deg,
+                     "target_eccentricity_deg": trial.target_eccentricity_deg, "set_size": trial.set_size})
         blocks[-1].update(stop_s=stop, n_trials=blocks[-1]["n_trials"] + 1)
         spans[trial.run] = (spans.get(trial.run, (start, stop))[0], stop)
         clock, previous = stop + GAP_S, trial
@@ -120,7 +127,8 @@ def synthetic_session(trials: Sequence[SimTrial], *, subject: str = "sim",
                         montage_id=None, activation_id=None, supersedes_activation_id=None, demo=demo, source="sim",
                         synthetic=("session",))
     trial_columns = ("trial_id", "run_number", "block_id", "block_type", "start_s", "stop_s", "outcome",
-                     "rig_outcome", "trial_kind", "stepped", "condition", "fluid_ml", "shaping", *settings)
+                     "rig_outcome", "trial_kind", "stepped", "condition", "fluid_ml", "shaping", *ARRAY_COLUMNS,
+                     *settings)
     return SessionView(identity=identity, runs=Table.from_rows(runs), blocks=Table.from_rows(blocks),
                        trials=Table.from_rows(rows, columns=trial_columns), conditions=constants,
                        events=Table.from_rows(events, columns=("time_s", "code", "trial_id")))

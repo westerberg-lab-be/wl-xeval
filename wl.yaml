@@ -84,3 +84,45 @@ consumes:
 #   analysis-declaration    json-schema   docs/schemas/declaration.json (T4)
 #   analysis-blocks         json-index    docs/schemas/blocks.json      (T4)
 #   analysis-report-samples test-fixture  docs/fixtures/reports         (T14)
+
+learnings:
+  - at: docs/pitfalls.md
+    topics: [testing, mutation, ci]
+    what: >-
+      Failure modes this package is designed against: a neighbor's checkout
+      that is missing reads green, the mutation harness's exit code is not its
+      verdict, "navy" is not the lab's navy, a README is not a registry.
+
+tools:
+  - name: mutate
+    at: tools/mutate.py
+    topics: [testing, mutation]
+    what: >-
+      Proves a test can fail: neuters one function (or sweeps a module), runs
+      the suite and reports whether a test noticed. A copy of wl-xcon's.
+    forked_from:
+      package: wl-xcon
+      at: tools/mutate.py
+      commit: 293a66e185923432cefc4b3f440ddac915c708b1
+
+  - name: mutation-gate
+    at: tools/mutation_gate.py
+    topics: [testing, mutation, ci]
+    what: >-
+      Selects the modules a change needs mutated and shards the functions
+      across CI machines. A copy of wl-xcon's.
+    forked_from:
+      package: wl-xcon
+      at: tools/mutation_gate.py
+      commit: 293a66e185923432cefc4b3f440ddac915c708b1
+
+  - name: suite-progress
+    at: tools/suite_progress/
+    topics: [testing, mutation]
+    what: >-
+      The pytest plugin mutate.py loads to record which tests started, failed
+      and finished in a suite it had to kill. A copy of wl-xcon's.
+    forked_from:
+      package: wl-xcon
+      at: tools/suite_progress/
+      commit: 293a66e185923432cefc4b3f440ddac915c708b1

@@ -391,6 +391,120 @@
         "type": "object"
       },
       "version": 1
+    },
+    {
+      "metrics": {
+        "full_task": {
+          "count": null,
+          "description": "1 when any trial ran with the training switch at `full_value`, else 0.",
+          "flaggable": false,
+          "unit": "0 or 1"
+        },
+        "n_stepped": {
+          "count": null,
+          "description": "The trials whose outcome counted on their block's staircase.",
+          "flaggable": false,
+          "unit": "trials"
+        },
+        "n_stepped_last": {
+          "count": null,
+          "description": "The stepped trials of the last staircased stage.",
+          "flaggable": false,
+          "unit": "trials"
+        },
+        "percent_correct_stepped": {
+          "count": "n_stepped",
+          "description": "Correct over the stepped trials of every stage.",
+          "flaggable": true,
+          "unit": "fraction"
+        },
+        "reversals": {
+          "count": "n_stepped_last",
+          "description": "The changes of direction in the last staircased stage's path.",
+          "flaggable": true,
+          "unit": "reversals"
+        },
+        "settled_value": {
+          "count": "n_stepped_last",
+          "description": "The median value of the last `settle_n` stepped trials of the last staircased stage.",
+          "flaggable": true,
+          "unit": "setting's unit"
+        },
+        "stage_change_from_last": {
+          "count": null,
+          "description": "`stage_reached` less the last earlier session's.",
+          "flaggable": false,
+          "unit": "stages"
+        },
+        "stage_hardest_value": {
+          "count": "n_stepped_last",
+          "description": "The setting's value at the last stepped trial of the last staircased stage.",
+          "flaggable": true,
+          "unit": "setting's unit"
+        },
+        "stage_reached": {
+          "count": null,
+          "description": "The index in `stages` of the furthest stage a trial ran in.",
+          "flaggable": false,
+          "unit": "stage"
+        }
+      },
+      "name": "staircase",
+      "needs": [
+        "trials"
+      ],
+      "settings": {
+        "additionalProperties": false,
+        "properties": {
+          "correct": {
+            "default": [
+              "correct"
+            ],
+            "description": "The outcomes that are a staircase's success: wl-xcon's TSK-33, the PI's (correct is success).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Correct",
+            "type": "array"
+          },
+          "full_value": {
+            "default": "full",
+            "description": "The training switch's value (wl-preproc's `shaping`: on, frozen or full) on the full task.",
+            "title": "Full Value",
+            "type": "string"
+          },
+          "settle_n": {
+            "default": 20,
+            "description": "The last stepped trials of the last staircased stage whose values' median is the settled value. The builder's default, not a decision of the PI's.",
+            "minimum": 1,
+            "title": "Settle N",
+            "type": "integer"
+          },
+          "stages": {
+            "description": "The task's stages, as block types, easiest first; the task's own training progression.",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Stages",
+            "type": "array"
+          },
+          "variables": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Each staircased stage's block type, and the task setting its staircase steps, by the setting's own name.",
+            "title": "Variables",
+            "type": "object"
+          }
+        },
+        "required": [
+          "stages"
+        ],
+        "title": "Settings",
+        "type": "object"
+      },
+      "version": 1
     }
   ],
   "schema": "wl-xeval/blocks/1"

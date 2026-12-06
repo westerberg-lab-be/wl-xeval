@@ -55,7 +55,8 @@ class SimTrial:
     """One synthetic trial: what the rig scored, its block and settings, its go `go_s` after its
     start and the rig's onset `rig_rt_s` after the go, its staircase step (-1 none, 0 or 1), the
     fluid commanded, its kind and its run; its array's columns (`session.ARRAY_COLUMNS`), each as
-    given, None for a trial with no array; and its condition."""
+    given, None for a trial with no array; its condition; and the training switch as it was drawn
+    (`shaping`: on, frozen or full, as wl-preproc writes it; None when not recorded)."""
 
     outcome: str
     block_type: str = "Main"
@@ -71,6 +72,7 @@ class SimTrial:
     target_eccentricity_deg: float | None = None
     set_size: int | None = None
     condition: str = "sim"
+    shaping: str | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -111,7 +113,7 @@ def synthetic_session(trials: Sequence[SimTrial], *, subject: str = "sim",
         rows.append({"trial_id": number, "run_number": trial.run, "block_id": blocks[-1]["block_id"],
                      "block_type": trial.block_type, "start_s": start, "stop_s": stop, "outcome": trial.outcome,
                      "rig_outcome": trial.outcome, "trial_kind": trial.trial_kind, "stepped": trial.stepped,
-                     "condition": trial.condition, "fluid_ml": trial.fluid_ml, "shaping": None, "trial_number": number,
+                     "condition": trial.condition, "fluid_ml": trial.fluid_ml, "shaping": trial.shaping, "trial_number": number,
                      "target_place": trial.target_place, "target_direction_deg": trial.target_direction_deg,
                      "target_eccentricity_deg": trial.target_eccentricity_deg, "set_size": trial.set_size})
         blocks[-1].update(stop_s=stop, n_trials=blocks[-1]["n_trials"] + 1)

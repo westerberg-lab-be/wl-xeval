@@ -130,6 +130,9 @@ RETURNS: dict[str, str] = {
     # T8: reaction times. A neutered `run` returns no `BlockResult`, a neutered helper no times,
     # table, slope or figure; the block's tests read each.
     "reaction_times": "[]",
+    # T9: the staircase. A neutered `run` returns no `BlockResult`, a neutered helper no count,
+    # values, stage numbers or figure; the block's tests read each.
+    "staircase": "[]",
 }
 
 #: Modules with nothing to neuter, and why. An entry here is a claim someone made,

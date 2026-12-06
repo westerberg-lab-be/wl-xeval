@@ -359,9 +359,11 @@ def test_without_a_registry_the_blocks_module_is_read(tmp_path, monkeypatch):
     from wl_xeval import blocks
 
     declaration = load(tmp_path, FULL).declaration
+    known = "behavior_summary, outcome_grid, reaction_times, staircase"
+    assert known == ", ".join(sorted(blocks.BLOCKS))
     assert d.check(declaration, library_keys=LIBRARY)[:2] == [
-        "blocks[0].name: no block is named 'stub_summary' (known: behavior_summary, outcome_grid, reaction_times)",
-        "blocks[1].name: no block is named 'stub_timing' (known: behavior_summary, outcome_grid, reaction_times)"]
+        f"blocks[0].name: no block is named 'stub_summary' (known: {known})",
+        f"blocks[1].name: no block is named 'stub_timing' (known: {known})"]
     monkeypatch.setattr(blocks, "BLOCKS", REGISTRY)
     assert d.check(declaration, library_keys=LIBRARY) == []
 

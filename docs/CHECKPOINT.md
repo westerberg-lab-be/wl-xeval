@@ -91,8 +91,8 @@ the block `history`, `wlxe rerun`, and figures that render the same bytes every 
   reports (its W1).
 - **The blocks (T7, XE3, T8, T9, T10 and T11)**: `wl_xeval/behavior_summary.py` (percent correct over the answered
   trials and the last 50 answered, the share of each way of not answering, correct rejections, by
-  group and over the session; `answered` and `correct` defaults from wl-xcon's outcome families, `abort` no answer
-  by the PI's rule of 2026-12-06) and
+  group and over the session; `answered` and `correct` defaults from wl-xcon's outcome families, `abort` an answer
+  and wrong by the PI's rule of 2026-12-06) and
   `wl_xeval/outcome_grid.py` (outcomes and percent correct in each cell of condition by target place,
   `needs = {"trials"}`, so it may be declared `online` or `both`: wl-xonline's first live block), and
   `wl_xeval/reaction_times.py` (each answered trial's reaction time from wl-preproc's offline

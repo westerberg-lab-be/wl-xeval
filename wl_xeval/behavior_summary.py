@@ -8,23 +8,24 @@ branch at `f52868d9` holds the same). An outcome wl-xcon does not name (an older
 **What counts, as defaults from those families** (the plan's Task 7, the builder's, but for the
 PI's rule on `abort` below; each a setting a declaration may change):
 - a trial is *answered* when the animal answered after the go: every outcome of the target,
-  distractor and withhold families, with `target_break` and `catch_break` (`ANSWERED`), **and not
-  `abort`**;
+  distractor and withhold families, with `abort` (it went somewhere that was neither target nor
+  distractor), `target_break` and `catch_break` (`ANSWERED`);
 - an answered trial is *correct* when it ended `correct` or `correct_reject` (`CORRECT`). An
   outcome named correct that is not answered is not counted, since `percent_correct` is over the
   answered trials.
 
-**`abort` is not an answer** (the decision, in the form of wl-xcon's `docs/references/decisions.md`):
-- *Decided:* 2026-12-06, the PI, answering wl-xeval's Task 13: an abort is not an answer, left out
-  of percent correct and reported as its share beside it (`share_abort`), never in it. The question
-  put to him described `abort` as looking away before the go.
+**An abort counts as wrong** (the decision, in the form of wl-xcon's `docs/references/decisions.md`):
+- *Decided:* 2026-12-06, the PI, asked again in plain terms after wl-xeval's Task 13 had described
+  `abort` wrongly (as looking away before the go): of a saccade after the go that lands on no
+  disc, "Count it as wrong". It is an answer, in `answered`, and not correct; its share,
+  `share_abort`, is reported too.
 - *Where:* `ANSWERED` here, which `outcome_grid` shares, so the two never disagree.
 - *Basis:* PI decision. In wl-xcon `abort` is the residual, "the animal went somewhere that was
   neither target nor distractor" (`wl_xcon/task.py`, `Outcome`); in the pop-out it is a look after
-  the go that lands on no disc (wl-xtasks' `parts/next_saccade.py`, "astray"), while leaving the
-  fixation point before the go ends `fixation_break`, which was never answered here and is reported
-  as `share_fixation_break`. Leaving `abort` out agrees with wl-xcon's own `ANSWERS`, which the rig's
-  bars to move a stage count.
+  the go that lands on no disc (wl-xtasks' `parts/next_saccade.py`, "astray"). It agrees with the
+  rig, whose staircase and bars count it a failure (`wl_xcon/task.py`, `STAIRCASE_FAILURES`;
+  TSK-33, TSK-72). Leaving the fixation point before the go ends `fixation_break`, which is no
+  answer and is reported as `share_fixation_break`.
 
 **A catch trial is known by its array, or by how it ended** (XE-004, the coordinator's ruling of
 2026-12-06): a trial whose array names no target (a `set_size` with a null `target_place`,
@@ -88,10 +89,10 @@ FAMILIES: dict[str, str] = {
 #: The outcomes that are a right answer (the default of the setting `correct`).
 CORRECT: tuple[str, ...] = ("correct", "correct_reject")
 #: Every outcome in which the animal answered after the go (the default of the setting `answered`).
-#: Not `abort`: the PI's rule of 2026-12-06 (the module's docstring), reported as `share_abort`.
+#: `abort` with them: the PI's rule of 2026-12-06, "Count it as wrong" (the module's docstring).
 ANSWERED: tuple[str, ...] = (*(outcome for outcome, family in FAMILIES.items()
                                if family in ("target", "distractor", "withhold")),
-                             "target_break", "catch_break")
+                             "abort", "target_break", "catch_break")
 #: The outcomes only a catch trial ends in.
 CATCH: tuple[str, ...] = ("correct_reject", "false_alarm", "catch_break")
 #: The outcomes whose share of every trial is a metric, `share_<outcome>`.
@@ -185,8 +186,7 @@ class BehaviorSummary:
     share of each way of not answering, correct rejections, and the same by group and over time."""
 
     name = "behavior_summary"
-    #: 2 since `abort` left `answered` (the PI, 2026-12-06): `percent_correct` changed meaning.
-    version = 2
+    version = 1
     needs = frozenset({"trials"})
 
     class Settings(BaseModel):

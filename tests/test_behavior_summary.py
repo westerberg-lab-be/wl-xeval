@@ -70,7 +70,7 @@ def test_it_is_registered_and_keeps_the_interface():
     assert blocks.BLOCKS["behavior_summary"] is BehaviorSummary
     assert blocks.block_problems(BehaviorSummary) == []
     assert (BehaviorSummary.name, BehaviorSummary.version, BehaviorSummary.needs) == (
-        "behavior_summary", 2, frozenset({"trials"}))
+        "behavior_summary", 1, frozenset({"trials"}))
     defaults = BehaviorSummary.Settings()
     assert defaults.correct == ("correct", "correct_reject") == CORRECT
     assert defaults.answered == ANSWERED
@@ -90,30 +90,37 @@ def test_it_is_registered_and_keeps_the_interface():
     assert not metrics["n_last"].flaggable and not metrics["n_catch"].flaggable
 
 
-def test_answered_is_the_target_distractor_and_withhold_families_with_two_breaks_and_not_abort():
+def test_answered_is_the_target_distractor_and_withhold_families_with_abort_and_two_breaks():
     """The brief's default, read from wl-xcon's families: every outcome in which the animal answered
-    after the go; not `abort`, the PI's rule of 2026-12-06, which is reported as its share."""
+    after the go."""
     assert FAMILIES == XCON_FAMILIES
     families = {"target", "distractor", "withhold"}
     expected = {outcome for outcome, family in XCON_FAMILIES.items() if family in families}
-    assert set(ANSWERED) == expected | {"target_break", "catch_break"}
-    assert "abort" not in ANSWERED and "fixation_break" not in ANSWERED
-    assert len(ANSWERED) == len(set(ANSWERED)) == 10
+    assert set(ANSWERED) == expected | {"abort", "target_break", "catch_break"}
+    assert len(ANSWERED) == len(set(ANSWERED)) == 11
     assert CATCH == ("correct_reject", "false_alarm", "catch_break")
 
+
+
+def test_an_abort_counts_as_wrong_and_a_fixation_break_is_no_answer():
+    """The PI's rule of 2026-12-06, "Count it as wrong": a look after the go that lands on no disc is
+    an answer and not a right one; leaving fixation before the go answers nothing."""
+    assert "abort" in ANSWERED and "fixation_break" not in ANSWERED
+    numbers = _run(_synthetic(["correct", "abort", "abort", "fixation_break"])).metrics
+    assert (numbers["n_answered"], numbers["percent_correct"]) == (3, pytest.approx(1 / 3))
+    assert (numbers["share_abort"], numbers["share_fixation_break"]) == (0.5, 0.25)
 
 def test_the_reference_session_s_numbers(preproc_root):
     result = _run(_slice(_read(REFERENCE_MAC)))
     numbers = result.metrics
     assert numbers["n_trials"] == 5
-    # Its three aborts are not answers (the PI, 2026-12-06): reported as their share, not in percent correct.
-    assert numbers["n_answered"] == 1
-    assert numbers["percent_correct"] == 1.0
+    assert numbers["n_answered"] == 4
+    assert numbers["percent_correct"] == 0.25
     assert numbers["share_no_fixation"] == 0.2
     assert numbers["share_abort"] == 0.6
     assert numbers["share_fixation_break"] == numbers["share_wrong_target"] == numbers["share_no_response"] == 0.0
     assert numbers["percent_correct_reject"] is None and numbers["n_catch"] == 0
-    assert numbers["n_last"] == 1 and numbers["percent_correct_last_n"] == 1.0
+    assert numbers["n_last"] == 4 and numbers["percent_correct_last_n"] == 0.25
     assert result.tables["by_outcome"].rows() == [
         {"outcome": "correct", "family": "target", "n": 1, "share": 0.2},
         {"outcome": "no_fixation", "family": "no engagement", "n": 1, "share": 0.2},
@@ -196,15 +203,14 @@ def test_a_by_column_the_trials_lack_is_named_and_left_out():
 
 def test_correct_and_answered_are_settings():
     task = _synthetic(["correct", "wrong_target", "abort", "no_fixation"])
-    assert _run(task).metrics["percent_correct"] == 0.5
-    numbers = _run(task, answered=("correct", "wrong_target", "abort")).metrics
-    assert (numbers["n_answered"], numbers["percent_correct"]) == (3, pytest.approx(1 / 3))
-    numbers = _run(task, answered=("correct", "wrong_target", "abort"), correct=("correct", "abort")).metrics
+    assert _run(task).metrics["percent_correct"] == pytest.approx(1 / 3)
+    numbers = _run(task, answered=("correct", "wrong_target")).metrics
+    assert (numbers["n_answered"], numbers["percent_correct"]) == (2, 0.5)
+    numbers = _run(task, correct=("correct", "abort")).metrics
     assert numbers["percent_correct"] == pytest.approx(2 / 3)
     # A correct outcome that is not answered is not counted correct.
-    for unanswered in ("abort", "no_fixation"):
-        numbers = _run(task, correct=("correct", unanswered)).metrics
-        assert (numbers["n_answered"], numbers["percent_correct"]) == (2, 0.5)
+    numbers = _run(task, correct=("correct", "no_fixation")).metrics
+    assert (numbers["n_answered"], numbers["percent_correct"]) == (3, pytest.approx(1 / 3))
 
 
 def test_a_catch_is_an_array_without_a_target():
@@ -216,8 +222,7 @@ def test_a_catch_is_an_array_without_a_target():
               SimTrial("no_fixation", **catch), SimTrial("correct", **shown), SimTrial("abort", **shown),
               SimTrial("false_alarm")]
     numbers = _run(_slice(sim.synthetic_session(trials))).metrics
-    # The catch's abort is no answer, so not one of the catches answered.
-    assert numbers["n_catch"] == 3 and numbers["percent_correct_reject"] == pytest.approx(1 / 3)
+    assert numbers["n_catch"] == 4 and numbers["percent_correct_reject"] == 0.25
     # Unresolved places (all four columns null) are not a catch.
     numbers = _run(_synthetic(["abort", "correct_reject"])).metrics
     assert numbers["n_catch"] == 1 and numbers["percent_correct_reject"] == 1.0

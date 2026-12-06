@@ -92,6 +92,7 @@
               "late_error",
               "correct_reject",
               "false_alarm",
+              "abort",
               "target_break",
               "catch_break"
             ],
@@ -138,7 +139,7 @@
         "title": "Settings",
         "type": "object"
       },
-      "version": 2
+      "version": 1
     },
     {
       "metrics": {
@@ -400,6 +401,7 @@
               "late_error",
               "correct_reject",
               "false_alarm",
+              "abort",
               "target_break",
               "catch_break"
             ],
@@ -435,7 +437,7 @@
         "title": "Settings",
         "type": "object"
       },
-      "version": 2
+      "version": 1
     },
     {
       "metrics": {

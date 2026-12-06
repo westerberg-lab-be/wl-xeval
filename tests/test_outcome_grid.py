@@ -50,7 +50,7 @@ def _popout():
     """Two conditions, three places, with each way of ending somewhere."""
     trials = [_trial("correct", "alone", 0), _trial("correct", "alone", 0), _trial("wrong_target", "alone", 0),
               _trial("correct", "alone", 2), _trial("no_fixation", "alone", None),
-              _trial("correct", "crowd", 0), _trial("wrong_target", "crowd", 1), _trial("wrong_target", "crowd", 1),
+              _trial("correct", "crowd", 0), _trial("abort", "crowd", 1), _trial("abort", "crowd", 1),
               _trial("correct_reject", "crowd", None)]
     return _slice(sim.synthetic_session(trials))
 
@@ -58,7 +58,7 @@ def _popout():
 def test_it_is_registered_and_keeps_the_interface():
     assert blocks.BLOCKS["outcome_grid"] is OutcomeGrid
     assert blocks.block_problems(OutcomeGrid) == []
-    assert (OutcomeGrid.name, OutcomeGrid.version, OutcomeGrid.needs) == ("outcome_grid", 2, frozenset({"trials"}))
+    assert (OutcomeGrid.name, OutcomeGrid.version, OutcomeGrid.needs) == ("outcome_grid", 1, frozenset({"trials"}))
     defaults = OutcomeGrid.Settings()
     assert defaults.by == ("condition", "target_place")
     assert defaults.correct == behavior_summary.BehaviorSummary.Settings().correct == behavior_summary.CORRECT
@@ -74,30 +74,20 @@ def test_each_cell_counts_each_outcome_and_its_percent_correct():
     assert result.metrics == {"n_trials": 9, "n_cells": 6}
     assert result.tables["cells"].rows() == [
         {"condition": "alone", "target_place": 0, "n": 3, "n_correct": 2, "n_wrong_target": 1, "n_correct_reject": 0,
-         "n_no_fixation": 0, "n_answered": 3, "percent_correct": pytest.approx(2 / 3)},
+         "n_no_fixation": 0, "n_abort": 0, "n_answered": 3, "percent_correct": pytest.approx(2 / 3)},
         {"condition": "alone", "target_place": 2, "n": 1, "n_correct": 1, "n_wrong_target": 0, "n_correct_reject": 0,
-         "n_no_fixation": 0, "n_answered": 1, "percent_correct": 1.0},
+         "n_no_fixation": 0, "n_abort": 0, "n_answered": 1, "percent_correct": 1.0},
         {"condition": "alone", "target_place": None, "n": 1, "n_correct": 0, "n_wrong_target": 0,
-         "n_correct_reject": 0, "n_no_fixation": 1, "n_answered": 0, "percent_correct": None},
+         "n_correct_reject": 0, "n_no_fixation": 1, "n_abort": 0, "n_answered": 0, "percent_correct": None},
         {"condition": "crowd", "target_place": 0, "n": 1, "n_correct": 1, "n_wrong_target": 0, "n_correct_reject": 0,
-         "n_no_fixation": 0, "n_answered": 1, "percent_correct": 1.0},
-        {"condition": "crowd", "target_place": 1, "n": 2, "n_correct": 0, "n_wrong_target": 2, "n_correct_reject": 0,
-         "n_no_fixation": 0, "n_answered": 2, "percent_correct": 0.0},
+         "n_no_fixation": 0, "n_abort": 0, "n_answered": 1, "percent_correct": 1.0},
+        {"condition": "crowd", "target_place": 1, "n": 2, "n_correct": 0, "n_wrong_target": 0, "n_correct_reject": 0,
+         "n_no_fixation": 0, "n_abort": 2, "n_answered": 2, "percent_correct": 0.0},
         {"condition": "crowd", "target_place": None, "n": 1, "n_correct": 0, "n_wrong_target": 0,
-         "n_correct_reject": 1, "n_no_fixation": 0, "n_answered": 1, "percent_correct": 1.0}]
+         "n_correct_reject": 1, "n_no_fixation": 0, "n_abort": 0, "n_answered": 1, "percent_correct": 1.0}]
     assert list(result.tables["cells"].columns) == [
         "condition", "target_place", "n", "n_correct", "n_wrong_target", "n_correct_reject", "n_no_fixation",
-        "n_answered", "percent_correct"]
-
-
-def test_an_abort_is_counted_in_its_cell_and_is_no_answer():
-    """The PI's rule of 2026-12-06, through behavior_summary's `ANSWERED`: an abort is counted in
-    `n_abort`, never in the answered trials or the percent correct."""
-    trials = [_trial("correct", "crowd", 1), _trial("abort", "crowd", 1), _trial("abort", "crowd", 1),
-              _trial("abort", "crowd", 2)]
-    rows = _run(_slice(sim.synthetic_session(trials))).tables["cells"].rows()
-    assert [(row["target_place"], row["n"], row["n_abort"], row["n_answered"], row["percent_correct"])
-            for row in rows] == [(1, 3, 2, 1, 1.0), (2, 1, 1, 0, None)]
+        "n_abort", "n_answered", "percent_correct"]
 
 
 def test_a_whole_numbered_key_is_written_whole():
@@ -107,6 +97,15 @@ def test_a_whole_numbered_key_is_written_whole():
     assert '"target_place":0,' in text and '"target_place":0.0' not in text
 
 
+
+def test_an_abort_is_counted_wrong_in_its_cell():
+    """The PI's rule of 2026-12-06, "Count it as wrong", through behavior_summary's `ANSWERED`: an
+    abort is in `n_abort` and `n_answered`, and not in the percent correct; a fixation break in neither."""
+    trials = [_trial("correct", "crowd", 1), _trial("abort", "crowd", 1), _trial("abort", "crowd", 1),
+              _trial("fixation_break", "crowd", 1)]
+    (row,) = _run(_slice(sim.synthetic_session(trials))).tables["cells"].rows()
+    assert (row["n"], row["n_abort"], row["n_answered"], row["percent_correct"]) == (4, 2, 3, pytest.approx(1 / 3))
+
 def test_the_reference_session_by_condition_and_place(preproc_root):
     result = _run(_slice(_read(REFERENCE_MAC)))
     rows = result.tables["cells"].rows()
@@ -114,7 +113,7 @@ def test_the_reference_session_by_condition_and_place(preproc_root):
     assert places == [0]
     assert [(row["condition"], row["target_place"], row["n"], row["n_correct"], row["n_abort"], row["n_no_fixation"],
              row["percent_correct"]) for row in rows] == [
-        ("alone", 0, 4, 1, 3, 0, 1.0), ("alone", None, 1, 0, 0, 1, None)]  # 3 aborts, no answers
+        ("alone", 0, 4, 1, 3, 0, 0.25), ("alone", None, 1, 0, 0, 1, None)]
     assert result.metrics == {"n_trials": 5, "n_cells": 2}
 
 
@@ -132,11 +131,11 @@ def test_correct_and_answered_are_behavior_summary_s():
 
 
 def test_correct_and_answered_are_settings():
-    rows = _run(_popout(), correct=("wrong_target",), answered=("wrong_target", "no_fixation")).tables["cells"].rows()
+    rows = _run(_popout(), correct=("abort",), answered=("abort", "correct")).tables["cells"].rows()
     crowd_1 = next(row for row in rows if (row["condition"], row["target_place"]) == ("crowd", 1))
     assert (crowd_1["n_answered"], crowd_1["percent_correct"]) == (2, 1.0)
-    alone_none = next(row for row in rows if (row["condition"], row["target_place"]) == ("alone", None))
-    assert (alone_none["n_answered"], alone_none["percent_correct"]) == (1, 0.0)
+    alone_0 = next(row for row in rows if (row["condition"], row["target_place"]) == ("alone", 0))
+    assert (alone_0["n_answered"], alone_0["percent_correct"]) == (2, 0.0)
 
 
 def test_the_groups_are_a_setting_and_a_missing_column_is_named():

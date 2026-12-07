@@ -57,8 +57,10 @@ WORDS = "words.jsonl"
 RUN_COLUMNS = ("run_number", "start_s", "stop_s", "task", "task_hash", "task_file", "plan", "config",
                "config_version", "stop_kind", "marked_bad", "works_run_id")
 BLOCK_COLUMNS = ("block_id", "run_number", "block_type", "start_s", "stop_s", "n_trials")
+#: `eased` is 1 where the trial's line names a setting a person's live change eased (wl-xcon's C3;
+#: the rig leaves such a trial out of its bar to move up), else 0, a line that does not say too.
 TRIAL_COLUMNS = ("trial_id", "run_number", "block_id", "block_type", "start_s", "stop_s", "outcome", "rig_outcome",
-                 "trial_kind", "stepped", "condition", "fluid_ml", "shaping", *session.ARRAY_COLUMNS)
+                 "trial_kind", "stepped", "condition", "fluid_ml", "shaping", "eased", *session.ARRAY_COLUMNS)
 #: The training records' columns. `run_number` is the session's run the row names (wl-xcon's run
 #: index, read as each trial's is), -1 for none; a change's `kind` and `change` (the act it belongs
 #: to, None where not recorded) are read from its stored line by wl-preproc's `change_fields`, under
@@ -240,7 +242,8 @@ def read_rig_session(session_dir: Path, subject: str, *, identifier: str) -> Ses
                      "start_s": None if span is None else span.start_s, "stop_s": None if span is None else span.end_s,
                      "outcome": trial.outcome, "rig_outcome": trial.outcome, "trial_kind": trial.trial_kind,
                      "stepped": -1 if trial.stepped is None else int(trial.stepped), "condition": trial.condition,
-                     "fluid_ml": trial.fluid_ml, "shaping": trial.shaping, "trial_number": trial.number,
+                     "fluid_ml": trial.fluid_ml, "shaping": trial.shaping, "eased": int(bool(trial.eased)),
+                     "trial_number": trial.number,
                      **_rig_array(trial.stimuli, says_drawn)})
         conditions.append(trial.condition)
         params.append(trial.params)

@@ -93,6 +93,7 @@
               "correct_reject",
               "false_alarm",
               "abort",
+              "no_response",
               "target_break",
               "catch_break"
             ],
@@ -139,7 +140,7 @@
         "title": "Settings",
         "type": "object"
       },
-      "version": 1
+      "version": 2
     },
     {
       "metrics": {
@@ -402,6 +403,7 @@
               "correct_reject",
               "false_alarm",
               "abort",
+              "no_response",
               "target_break",
               "catch_break"
             ],
@@ -437,7 +439,7 @@
         "title": "Settings",
         "type": "object"
       },
-      "version": 1
+      "version": 2
     },
     {
       "metrics": {
@@ -717,6 +719,12 @@
           "flaggable": false,
           "unit": "0 or 1"
         },
+        "n_stage_bar": {
+          "count": null,
+          "description": "The answers `percent_correct_stage_bar` is over: `bar_n`, or every answer at the current stage's hardest step when there are fewer.",
+          "flaggable": false,
+          "unit": "answers"
+        },
         "n_stepped": {
           "count": null,
           "description": "The trials whose outcome counted on their block's staircase.",
@@ -728,6 +736,12 @@
           "description": "The stepped trials of the last staircased stage.",
           "flaggable": false,
           "unit": "trials"
+        },
+        "percent_correct_stage_bar": {
+          "count": "n_stage_bar",
+          "description": "The rig's bar to move up: correct over the current stage's last `bar_n` answers at its hardest step.",
+          "flaggable": true,
+          "unit": "fraction"
         },
         "percent_correct_stepped": {
           "count": "n_stepped",
@@ -771,13 +785,71 @@
         "trials"
       ],
       "settings": {
+        "$defs": {
+          "Hardest": {
+            "additionalProperties": false,
+            "description": "A staircased stage's hardest step: its last level, and which way the setting is harder.",
+            "properties": {
+              "harder": {
+                "description": "Which way the setting makes the task harder: a value beyond `value` that way is at the hardest step too (wl-xcon's `task.at_hardest`).",
+                "enum": [
+                  "higher",
+                  "lower"
+                ],
+                "title": "Harder",
+                "type": "string"
+              },
+              "value": {
+                "description": "The setting's value at the stage's hardest step: its staircase's last level, as the task declares it.",
+                "title": "Value",
+                "type": "number"
+              }
+            },
+            "required": [
+              "value",
+              "harder"
+            ],
+            "title": "Hardest",
+            "type": "object"
+          }
+        },
         "additionalProperties": false,
         "properties": {
+          "answered": {
+            "default": [
+              "correct",
+              "early_response",
+              "late_response",
+              "wrong_target",
+              "early_error",
+              "late_error",
+              "correct_reject",
+              "false_alarm",
+              "abort",
+              "no_response",
+              "target_break",
+              "catch_break"
+            ],
+            "description": "The outcomes that are an answer, right or wrong, for the stage bar: `behavior_summary`'s default, the rig's bar's answers with a break on a catch trial a failure (the PI, 2026-12-07).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Answered",
+            "type": "array"
+          },
+          "bar_n": {
+            "default": 50,
+            "description": "How many of the current stage's last answers at its hardest step the stage bar counts: the task's `move_up_window` (the pop-out's 50, the PI's \"last 50\").",
+            "minimum": 1,
+            "title": "Bar N",
+            "type": "integer"
+          },
           "correct": {
             "default": [
-              "correct"
+              "correct",
+              "correct_reject"
             ],
-            "description": "The outcomes that are a staircase's success: wl-xcon's TSK-33, the PI's (correct is success).",
+            "description": "The outcomes that are a right answer, for the stepped trials' rate and the stage bar: wl-xcon's TSK-33, the PI's (correct is success), as the rig's staircase reads it (`task.RIGHT`: correct and correct_reject, which wl-xcon's codes mark correct too); `behavior_summary`'s default.",
             "items": {
               "type": "string"
             },
@@ -789,6 +861,14 @@
             "description": "The training switch's value (wl-preproc's `shaping`: on, frozen or full) on the full task.",
             "title": "Full Value",
             "type": "string"
+          },
+          "hardest": {
+            "additionalProperties": {
+              "$ref": "#/$defs/Hardest"
+            },
+            "description": "Each staircased stage's hardest step, by its block type: the value of its setting there, and which way is harder. A stage without a staircase is at its hardest step on every trial.",
+            "title": "Hardest",
+            "type": "object"
           },
           "min_reversals": {
             "default": 6,
@@ -828,7 +908,7 @@
         "title": "Settings",
         "type": "object"
       },
-      "version": 2
+      "version": 3
     }
   ],
   "schema": "wl-xeval/blocks/1"

@@ -51,6 +51,37 @@ visits is the staircase's own.
 `shaping`: on, frozen or full). `stage_change_from_last` is `stage_reached` less the one in the
 last earlier report that gave one, at this block's version.
 
+**The stage bar is the rig's bar to move up** (`percent_correct_stage_bar`, over
+`n_stage_bar` answers), the decision in the form of wl-xcon's `docs/references/decisions.md`:
+- *Decided:* 2026-12-07, the PI, answering wl-xeval build 1's final review (I1): the pop-out's
+  `stage_bar` expectation (75% of the last 50) counts only the answers given at the current
+  stage's hardest step, as the rig does. Until then it read `behavior_summary`'s last 50 answers
+  of the whole session, across every stage and step.
+- *Where:* `_stage_bar` here; the expectation `stage_bar` in wl-xtasks'
+  `tasks/popout_search/analysis.toml` reads it.
+- *Basis:* PI decision, which is the rig's own bar (wl-xcon `paradigms` at `62edee3b`:
+  `scheduler.Scheduler._bar` and `suggestion`, "Hardest step reached, 80% there"; `task.at_hardest`).
+How it is read from the trials, each as the rig reads it:
+- **the current stage** is the block type of the last trial that fed a bar, and its window is that
+  stage's trailing visit, the trials since the run last entered it: the rig starts both windows
+  afresh at a stage's entry. A trial drawn with the training switch frozen or on the full task
+  (`shaping` other than on; a line from before the switch, none, is on) feeds no bar and ends no
+  visit, as the rig's replay of a record passes over it (`taskd.went_on`);
+- **an answer** is a trial whose outcome is one of `answered` (`behavior_summary.ANSWERED`, which
+  is the rig's answers with the PI's `catch_break`), right when one of `correct`;
+- **at the hardest step** is every trial of a stage without a staircase, and in a staircased stage
+  a trial whose setting was at the stage's `hardest` value (to within 1e-9) or beyond it the
+  harder way (`task.at_hardest`). A staircased stage whose hardest step is not declared has no
+  bar, and a note says so;
+- **a trial a person's live change eased** (the trials' `eased`, where they carry it) is left out,
+  as the rig leaves it out of the bar to move up;
+- the last `bar_n` such answers are counted, the stage's `move_up_window`.
+What the trials do not carry, and so is not read: the rig also starts its windows afresh at a
+person's hold or decline and at a run that does not go on from the last, and leaves out a trial
+run at a chosen target position and, under its "first answers" setting, a repeat's answer. A
+special trial is judged by its own value of the setting, where the rig reads its staircase's
+level; the two differ only where a special kind sets the setting itself.
+
 **What cannot be read is noted, never raised** (the PI, 2026-10-11: warn, refuse rarely): a stage
 in `variables` that is not one of `stages`, and a stepped stage whose setting is missing or is
 text, give a note and no values.
@@ -65,12 +96,12 @@ import dataclasses
 import math
 import numbers
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
-from wl_xeval.behavior_summary import fraction, in_trial_order
+from wl_xeval.behavior_summary import ANSWERED, CORRECT, fraction, in_trial_order
 from wl_xeval.blocks import BlockResult, Figure, Metric
 from wl_xeval.session import SETTING_PREFIX
 from wl_xeval.table import Table, natural, plain
@@ -79,7 +110,11 @@ if TYPE_CHECKING:
     from wl_xeval.past import Past
     from wl_xeval.session import TaskSlice
 
-__all__ = ["Staircase", "reversal_points", "reversals", "settled"]
+__all__ = ["Staircase", "Hardest", "AT_HARDEST_TOLERANCE", "at_hardest", "reversal_points", "reversals",
+           "settled"]
+
+#: How near a stage's hardest value a trial's value is at it: wl-xcon's `task.at_hardest`'s 1e-9.
+AT_HARDEST_TOLERANCE = 1e-9
 
 
 def _builders(text: str) -> str:
@@ -155,14 +190,38 @@ class _Stage:
         return self.found_ids[[index for index, _ in kept]].astype(float)
 
 
+class Hardest(BaseModel):
+    """A staircased stage's hardest step: its last level, and which way the setting is harder."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    value: float = Field(description=(
+        "The setting's value at the stage's hardest step: its staircase's last level, as the task declares it."))
+    harder: Literal["higher", "lower"] = Field(description=(
+        "Which way the setting makes the task harder: a value beyond `value` that way is at the hardest step too "
+        "(wl-xcon's `task.at_hardest`)."))
+
+
+def at_hardest(values: np.ndarray, hardest: Hardest) -> np.ndarray:
+    """Each of `values` at `hardest`'s step, as wl-xcon's `task.at_hardest` judges it: equal to its
+    value to within `AT_HARDEST_TOLERANCE`, or beyond it the harder way; a value that is no finite
+    number never is."""
+    values = np.asarray(values, dtype=float)
+    finite = np.isfinite(values)
+    beyond = values > hardest.value if hardest.harder == "higher" else values < hardest.value
+    with np.errstate(invalid="ignore"):
+        return finite & ((np.abs(values - hardest.value) <= AT_HARDEST_TOLERANCE) | beyond)
+
+
 class Staircase:
     """How far the session went through the task's stages, each stage's staircase path, where the
     last one settled, its reversals, the rate correct on stepped trials, and the full task."""
 
     name = "staircase"
-    #: 2 since `settled_value` became Levitt's estimate (the PI, 2026-12-06), the median of the
-    #: last `settle_n` stepped trials before.
-    version = 2
+    #: 3 since the stage bar (the PI, 2026-12-07) and a correct rejection being a staircase's
+    #: success, as the rig's; 2 since `settled_value` became Levitt's estimate (the PI,
+    #: 2026-12-06), the median of the last `settle_n` stepped trials before.
+    version = 3
     needs = frozenset({"trials"})
 
     class Settings(BaseModel):
@@ -184,8 +243,19 @@ class Staircase:
             "fewer, it is not given (not enough reversals). An engineering default, not a decision of the "
             "PI's: Levitt recommends testing until at least six or eight reversals are obtained "
             "[@levitt1971transformed, p. 469, Sec. II.A], and six is the lower."))
-        correct: tuple[str, ...] = Field(default=("correct",), description=(
-            "The outcomes that are a staircase's success: wl-xcon's TSK-33, the PI's (correct is success)."))
+        correct: tuple[str, ...] = Field(default=CORRECT, description=(
+            "The outcomes that are a right answer, for the stepped trials' rate and the stage bar: wl-xcon's TSK-33, "
+            "the PI's (correct is success), as the rig's staircase reads it (`task.RIGHT`: correct and "
+            "correct_reject, which wl-xcon's codes mark correct too); `behavior_summary`'s default."))
+        answered: tuple[str, ...] = Field(default=ANSWERED, description=(
+            "The outcomes that are an answer, right or wrong, for the stage bar: `behavior_summary`'s default, the "
+            "rig's bar's answers with a break on a catch trial a failure (the PI, 2026-12-07)."))
+        hardest: dict[str, Hardest] = Field(default_factory=dict, description=(
+            "Each staircased stage's hardest step, by its block type: the value of its setting there, and which "
+            "way is harder. A stage without a staircase is at its hardest step on every trial."))
+        bar_n: int = Field(default=50, ge=1, description=(
+            "How many of the current stage's last answers at its hardest step the stage bar counts: the task's "
+            "`move_up_window` (the pop-out's 50, the PI's \"last 50\")."))
         full_value: str = Field(default="full", description=(
             "The training switch's value (wl-preproc's `shaping`: on, frozen or full) on the full task."))
 
@@ -209,6 +279,11 @@ class Staircase:
                             flaggable=False),
         "stage_change_from_last": Metric("stages", "`stage_reached` less the last earlier session's.",
                                          flaggable=False),
+        "percent_correct_stage_bar": Metric("fraction", "The rig's bar to move up: correct over the current stage's "
+                                                        "last `bar_n` answers at its hardest step.",
+                                            count="n_stage_bar"),
+        "n_stage_bar": Metric("answers", "The answers `percent_correct_stage_bar` is over: `bar_n`, or every answer "
+                                         "at the current stage's hardest step when there are fewer.", flaggable=False),
     }
 
     def run(self, task: TaskSlice, settings: BaseModel, past: Past) -> BlockResult:
@@ -245,6 +320,10 @@ class Staircase:
         settled_value, why = last.settled(settings) if last else (None, None)
         if why:
             notes.append(f"settled_value: stage {last.name!r}: {why}")
+        notes += [f"hardest: {stage!r} has no staircase in `variables`, so its hardest step is not read"
+                  for stage in settings.hardest if stage not in settings.variables]
+        bar_correct, bar_n, bar_notes = _stage_bar(trials, values, settings)
+        notes += bar_notes
         earlier = past.values(f"{self.name}.stage_reached", self.version, task.session.identity.session_datetime)
         shaping = np.asarray(trials["shaping"], dtype=object)
         metrics = {
@@ -258,6 +337,8 @@ class Staircase:
             "full_task": int(bool(np.any(shaping == settings.full_value))),
             "stage_change_from_last": (stage_reached - int(earlier[-1][1])
                                        if earlier and stage_reached is not None else None),
+            "percent_correct_stage_bar": fraction(bar_correct, bar_n),
+            "n_stage_bar": bar_n,
         }
 
         path = Table({"trial_id": np.asarray(trials["trial_id"])[stepped],
@@ -278,6 +359,44 @@ class Staircase:
         figures = (_path(staircased, settings), _over_sessions(settings.stages, past_stages, stage_reached))
         return BlockResult(metrics=metrics, tables={"path": path, "per_stage": per_stage}, figures=figures,
                            notes=tuple(notes))
+
+
+def _stage_bar(trials: Table, values: np.ndarray, settings: BaseModel) -> tuple[int, int, list[str]]:
+    """**The stage bar** (the module's docstring): how many of the current stage's last `bar_n`
+    answers at its hardest step were right, how many there are, and the notes on what could not be
+    judged. `trials` are in trial order, and `values` each one's value of its stage's staircased
+    setting (NaN where none)."""
+    shaping = [plain(value) for value in trials["shaping"]]
+    fed = np.array([value in ("on", None) for value in shaping], dtype=bool)
+    if not len(fed):
+        return 0, 0, []
+    if not fed.any():
+        return 0, 0, ["stage bar: no trial was drawn with the training switch on, so no answer fed a bar"]
+    block_types = [plain(value) for value in trials["block_type"]]
+    rows = np.flatnonzero(fed)
+    current = block_types[rows[-1]]
+    if current not in settings.stages:
+        # A block type outside the stages is noted already, as counting toward none.
+        return 0, 0, []
+    visit = np.zeros(len(fed), dtype=bool)
+    for row in rows[::-1]:
+        if block_types[row] != current:
+            break
+        visit[row] = True
+    variable = settings.variables.get(current)
+    if variable is None:
+        hardest = np.ones(len(fed), dtype=bool)
+    elif current in settings.hardest:
+        hardest = at_hardest(values, settings.hardest[current])
+    else:
+        return 0, 0, [f"stage bar: stage {current!r} steps {variable!r}, but `hardest` names no hardest step for it, "
+                      "so no stage bar is judged"]
+    eased = (np.array([bool(plain(value)) for value in trials["eased"]], dtype=bool) if trials.has("eased")
+             else np.zeros(len(fed), dtype=bool))
+    outcomes = np.asarray(trials["outcome"], dtype=object)
+    answers = np.flatnonzero(visit & hardest & ~eased & np.isin(outcomes, list(settings.answered)))
+    last = answers[max(0, len(answers) - settings.bar_n):]
+    return int(np.isin(outcomes[last], list(settings.correct)).sum()), len(last), []
 
 
 def _objects(values) -> np.ndarray:

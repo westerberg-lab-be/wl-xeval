@@ -359,3 +359,15 @@ def test_a_target_index_the_array_does_not_hold_names_no_place():
         assert array_columns(target, places, True) == {
             "target_place": None, "target_direction_deg": None, "target_eccentricity_deg": None, "set_size": 2}
     assert array_columns(1, places, True)["target_direction_deg"] == 130.0
+
+
+def test_a_trial_a_live_change_eased_is_marked(preproc_root):
+    """`eased` is 1 where the trial's line names a setting a person's live change eased, else 0: the
+    stage bar leaves such a trial out, as the rig's bar to move up does (wl-xcon's C3)."""
+    (folder,) = [folder for folder in FUZZ if folder.name == "c3fuzzblfo8er8"]
+    session = folder / "task" / "2027-01-14_01"
+    rows = [json.loads(line) for line in (session / "xcon" / "trials.jsonl").read_text().splitlines()]
+    view = preproc.read_rig_session(session, "A", identifier="fuzzed")
+    assert list(view.trials["eased"]) == [int(bool(row.get("eased"))) for row in rows]
+    assert Counter(view.trials["eased"]) == {0: 54, 1: 24}
+    assert set(preproc.read_rig_session(REFERENCE_MAC, "REFERENCE", identifier="mac").trials["eased"]) == {0}

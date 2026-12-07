@@ -71,7 +71,7 @@ def test_it_is_registered_and_keeps_the_interface():
     assert blocks.BLOCKS["behavior_summary"] is BehaviorSummary
     assert blocks.block_problems(BehaviorSummary) == []
     assert (BehaviorSummary.name, BehaviorSummary.version, BehaviorSummary.needs) == (
-        "behavior_summary", 1, frozenset({"trials"}))
+        "behavior_summary", 2, frozenset({"trials"}))
     defaults = BehaviorSummary.Settings()
     assert defaults.correct == ("correct", "correct_reject") == CORRECT
     assert defaults.answered == ANSWERED
@@ -91,16 +91,68 @@ def test_it_is_registered_and_keeps_the_interface():
     assert not metrics["n_last"].flaggable and not metrics["n_catch"].flaggable
 
 
-def test_answered_is_the_target_distractor_and_withhold_families_with_abort_and_two_breaks():
-    """The brief's default, read from wl-xcon's families: every outcome in which the animal answered
-    after the go."""
+#: The rig's bar's classes (wl-xcon `paradigms` at `62edee3b`, `wl_xcon/task.py`): `RIGHT`, and
+#: `STAIRCASE_FAILURES` = `(ANSWERS - RIGHT) | {NO_RESPONSE, TARGET_BREAK, ABORT}`, where `ANSWERS` is
+#: the target, distractor and withhold families' outcomes. Written out, so a change there is a change
+#: here someone reads; `task.staircase_verdict` gives every other outcome neither.
+RIG_RIGHT = {"correct", "correct_reject"}
+RIG_FAILURES = {"early_response", "late_response", "wrong_target", "early_error", "late_error", "false_alarm",
+                "no_response", "target_break", "abort"}
+
+
+def test_answered_is_the_target_distractor_and_withhold_families_with_abort_no_response_and_two_breaks():
+    """Read from wl-xcon's families: every outcome whose answer is scored, as the rig's bar scores
+    it, and `catch_break`, the PI's failure of 2026-12-07."""
     assert FAMILIES == XCON_FAMILIES
     families = {"target", "distractor", "withhold"}
     expected = {outcome for outcome, family in XCON_FAMILIES.items() if family in families}
-    assert set(ANSWERED) == expected | {"abort", "target_break", "catch_break"}
-    assert len(ANSWERED) == len(set(ANSWERED)) == 11
+    assert set(ANSWERED) == expected | {"abort", "no_response", "target_break", "catch_break"}
+    assert len(ANSWERED) == len(set(ANSWERED)) == 12
     assert CATCH == ("correct_reject", "false_alarm", "catch_break")
 
+
+def test_answers_are_scored_as_the_rigs_bar_scores_them_but_a_catch_break():
+    """The PI, 2026-12-07: scoring matches the rig's bar. Right is the rig's right, wrong its
+    failures; the one difference is a break on a catch trial, a failure here, which the rig ignores
+    until wl-xcon is changed to agree."""
+    assert set(CORRECT) == RIG_RIGHT
+    assert set(ANSWERED) - set(CORRECT) == RIG_FAILURES | {"catch_break"}
+    assert set(ANSWERED) == RIG_RIGHT | RIG_FAILURES | {"catch_break"}
+
+
+def test_no_response_counts_as_wrong():
+    """The PI, 2026-12-07: the go comes and no saccade is made before the window closes -- wrong, as
+    the rig counts it. It is an answer, not a right one, and its share is still reported."""
+    assert "no_response" in ANSWERED and "no_response" not in CORRECT
+    numbers = _run(_synthetic(["correct", "no_response", "no_response", "no_fixation"])).metrics
+    assert (numbers["n_answered"], numbers["percent_correct"]) == (3, pytest.approx(1 / 3))
+    assert numbers["share_no_response"] == 0.5
+    # Among the last answers too.
+    numbers = _run(_synthetic(["correct"] * 3 + ["no_response"]), last_n=2).metrics
+    assert (numbers["n_last"], numbers["percent_correct_last_n"]) == (2, 0.5)
+
+
+def test_a_break_on_a_catch_trial_counts_as_a_failure():
+    """The PI, 2026-12-07: on a catch trial (no odd disc, where the right answer is to keep fixating)
+    a break is a failure, in percent correct and among the catches."""
+    assert "catch_break" in ANSWERED and "catch_break" not in CORRECT
+    numbers = _run(_synthetic(["correct_reject", "catch_break", "correct", "fixation_break"])).metrics
+    assert (numbers["n_answered"], numbers["percent_correct"]) == (3, pytest.approx(2 / 3))
+    assert (numbers["n_catch"], numbers["percent_correct_reject"]) == (2, 0.5)
+
+
+def test_the_reviews_fuzzed_session_agrees_with_the_rigs_bar(preproc_root):
+    """The final review's case (I1): the fuzzed session `c3fuzzblfo8er8` ended 51 correct and 8 with
+    no response, so the rig's bar over its answers reads 51/59, where version 1 read 1.0."""
+    (folder,) = [folder for folder in FUZZ if folder.name == "c3fuzzblfo8er8"]
+    lines = (_fuzz_folder(folder) / "xcon" / "trials.jsonl").read_text(encoding="utf-8").splitlines()
+    outcomes = [json.loads(line)["outcome"] for line in lines]
+    rig = [outcome for outcome in outcomes if outcome in RIG_RIGHT | RIG_FAILURES]
+    right = sum(outcome in RIG_RIGHT for outcome in rig)
+    assert (right, len(rig)) == (51, 59)
+    numbers = _run(_slice(_read(_fuzz_folder(folder), "A"))).metrics
+    assert (numbers["n_answered"], numbers["percent_correct"]) == (59, pytest.approx(51 / 59))
+    assert numbers["percent_correct"] == pytest.approx(right / len(rig))
 
 
 def test_an_abort_counts_as_wrong_and_a_fixation_break_is_no_answer():

@@ -9,8 +9,12 @@ its answered trials and its percent correct.
 
 **Correct means what it means in `behavior_summary`**: `correct` and `answered` default to its
 own (`behavior_summary.CORRECT` and `ANSWERED`), so the two blocks never disagree, and either is a
-setting. An abort is an answer and wrong (the PI, 2026-12-06, "Count it as wrong"; `behavior_summary`'s
-docstring): a cell counts it in `n_abort` and in `n_answered`, and not in its percent correct.
+setting. **Each is scored as the rig's bar scores it, and as the PI ruled** (`behavior_summary`'s
+docstring, which states each rule): an abort is an answer and wrong (the PI, 2026-12-06, "Count it
+as wrong"); so is no response, the go come and no saccade made before the window closed (the PI,
+2026-12-07, as the rig counts it); and a break on a catch trial is a failure (the PI, 2026-12-07;
+the rig ignores it today, his "mistake on the rig", which wl-xcon is to change to agree). A cell
+counts each in its `n_<outcome>` and in `n_answered`, and none in its percent correct.
 
 **It needs the trials alone**, so a declaration may run it `online` or `both` (XE1): wl-xonline
 runs it live on the trials seen so far, through `runner.run_block`, and wl-xeval offline. A key
@@ -64,7 +68,9 @@ class OutcomeGrid:
     """Each way the trials ended, and percent correct, in each cell of the `by` columns' values."""
 
     name = "outcome_grid"
-    version = 1
+    #: 2 since `no_response` is an answer, and wrong (the PI, 2026-12-07): each cell's `n_answered`
+    #: and percent correct moved; 1 left it out.
+    version = 2
     needs = frozenset({"trials"})
 
     class Settings(BaseModel):
@@ -75,7 +81,7 @@ class OutcomeGrid:
         by: tuple[str, ...] = ("condition", "target_place")
         #: The answered outcomes that are a right answer (`behavior_summary`'s default).
         correct: tuple[str, ...] = CORRECT
-        #: The outcomes in which the animal answered after the go (`behavior_summary`'s default).
+        #: The outcomes whose answer is scored, right or wrong (`behavior_summary`'s default).
         answered: tuple[str, ...] = ANSWERED
 
     metrics = {

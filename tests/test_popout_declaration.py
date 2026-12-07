@@ -8,6 +8,8 @@ with no eye events, so each expectation is not evaluable, with its reason.
 
 **As the PI approved it on 2026-12-06** (the plan's Step 5): three expectations of the seven
 proposed, the stage bar at 75% of the last 50 answers, and no staircase on Crowd's number of discs.
+**And as he ruled on 2026-12-07** (the final review's I1): the stage bar counts only the current
+stage's answers at its hardest step, as the rig's bar does.
 """
 
 from __future__ import annotations
@@ -64,8 +66,13 @@ def test_the_popouts_declaration_loads_and_checks(xtasks_root, library_path):
     assert declaration.designed_by == ("Jake Westerberg",)
     expectations = {item.id: item for item in declaration.expectations}
     stage_bar = expectations["stage_bar"]
+    # The PI, 2026-12-07: the stage bar counts the current stage's answers at its hardest step alone,
+    # as the rig's bar does, so it reads the staircase block's stage bar, over its 50.
     assert (stage_bar.metric, stage_bar.at_least, stage_bar.at_most, stage_bar.min_n) == (
-        "behavior_summary.percent_correct_last_n", 0.75, None, 50)
+        "staircase.percent_correct_stage_bar", 0.75, None, 50)
+    (staircase,) = [use for use in declaration.blocks if use.name == "staircase"]
+    assert staircase.settings["hardest"] == {"Fade-in": {"value": 1.0, "harder": "higher"}}
+    assert staircase.settings["bar_n"] == 50
     assert (parse_basis(stage_bar.basis).date, parse_basis(stage_bar.basis).text) == (
         dt.date(2026, 12, 6), "change to 75%")
     catches = expectations["catches_held"]

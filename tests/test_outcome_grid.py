@@ -58,7 +58,7 @@ def _popout():
 def test_it_is_registered_and_keeps_the_interface():
     assert blocks.BLOCKS["outcome_grid"] is OutcomeGrid
     assert blocks.block_problems(OutcomeGrid) == []
-    assert (OutcomeGrid.name, OutcomeGrid.version, OutcomeGrid.needs) == ("outcome_grid", 1, frozenset({"trials"}))
+    assert (OutcomeGrid.name, OutcomeGrid.version, OutcomeGrid.needs) == ("outcome_grid", 2, frozenset({"trials"}))
     defaults = OutcomeGrid.Settings()
     assert defaults.by == ("condition", "target_place")
     assert defaults.correct == behavior_summary.BehaviorSummary.Settings().correct == behavior_summary.CORRECT
@@ -111,6 +111,19 @@ def test_an_abort_is_counted_wrong_in_its_cell():
               _trial("fixation_break", "crowd", 1)]
     (row,) = _run(_slice(sim.synthetic_session(trials))).tables["cells"].rows()
     assert (row["n"], row["n_abort"], row["n_answered"], row["percent_correct"]) == (4, 2, 3, pytest.approx(1 / 3))
+
+
+def test_no_response_and_a_catch_break_are_counted_wrong_in_their_cells():
+    """The PI's rules of 2026-12-07, through behavior_summary's `ANSWERED`: no response after the go
+    is an answer and wrong, as the rig counts it, and so is a break on a catch trial, which the rig
+    ignores until wl-xcon is changed to agree."""
+    trials = [_trial("correct", "crowd", 1), _trial("no_response", "crowd", 1), _trial("no_response", "crowd", 1),
+              _trial("correct_reject", "crowd", None), _trial("catch_break", "crowd", None),
+              _trial("fixation_break", "crowd", None)]
+    shown, catch = _run(_slice(sim.synthetic_session(trials))).tables["cells"].rows()
+    assert (shown["n"], shown["n_no_response"], shown["n_answered"], shown["percent_correct"]) == (
+        3, 2, 3, pytest.approx(1 / 3))
+    assert (catch["n"], catch["n_catch_break"], catch["n_answered"], catch["percent_correct"]) == (3, 1, 2, 0.5)
 
 def test_the_reference_session_by_condition_and_place(preproc_root):
     result = _run(_slice(_read(REFERENCE_MAC)))

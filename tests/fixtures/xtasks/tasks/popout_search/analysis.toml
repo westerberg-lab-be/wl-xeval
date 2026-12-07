@@ -1,6 +1,6 @@
 # A copy of wl-xtasks' `tasks/popout_search/analysis.toml` for wl-xeval's sample report trees
-# (`tools/sample_reports.py`), taken 2026-12-07 from its branch `popout-analysis` at a53bd3b, as the
-# PI approved it on 2026-12-06. Its settings, expectations and flags are as written there; its
+# (`tools/sample_reports.py`), taken 2026-12-07 from its branch `popout-analysis` at 41e9c56, as the
+# PI approved it on 2026-12-06 and ruled on its stage bar on 2026-12-07. Its settings, expectations and flags are as written there; its
 # comments are left out and its `designed_by` reads a role (wl-xeval is public). Neither is part of
 # a declaration's version, so this copy's version is the original's. The original, with its
 # reasons, is the one the lab runs; this copy moves only when the samples are regenerated.
@@ -49,6 +49,8 @@ name = "staircase"
 [blocks.settings]
 stages = ["Alone", "Fade-in", "Crowd"]
 variables = { "Fade-in" = "distractor_fraction" }
+hardest = { "Fade-in" = { value = 1.0, harder = "higher" } }
+bar_n = 50
 
 [[blocks]]
 name = "session_stats"
@@ -72,11 +74,11 @@ series = [
 
 [[expectations]]
 id = "stage_bar"
-metric = "behavior_summary.percent_correct_last_n"
+metric = "staircase.percent_correct_stage_bar"
 at_least = 0.75
 min_n = 50
 basis = "pi 2026-12-06: change to 75%"
-note = "The stage's bar to move up: 75% right of the last 50 answers. His rule of 2026-11-07 was '80% correct, last 50 trials' (the pop-out design's section 3.4); on 2026-12-06 he changed it to 75%, and the task's move_up_bar moved with it. The 50 answers are his rule's, the task's move_up_window."
+note = "The stage's bar to move up: 75% right of the current stage's last 50 answers at its hardest step. His rule of 2026-11-07 was '80% correct, last 50 trials' at the hardest step (the pop-out design's section 3.4); on 2026-12-06 he changed it to 75%, and the task's move_up_bar moved with it. The 50 answers are his rule's, the task's move_up_window. On 2026-12-07 he ruled that it counts only the current stage's answers at its hardest step, as the rig's bar does; no response and a break on a catch trial count as wrong."
 
 [[expectations]]
 id = "catches_held"

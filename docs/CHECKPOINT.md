@@ -19,7 +19,10 @@ to XE6.** `main` holds T0 alone (the skeleton, registered in wl-orchestrator as 
   `open_nwb` raises `ReaderUnpublished` until wl-xpreproc publishes its NWB reader (P1).
 - **The pop-out's declaration** is on wl-xtasks' `popout-analysis` branch, with the PI's answers of
   2026-12-06 (T13): its stage bar 75% of the last 50 answers, an abort counted wrong, a staircase
-  settled by Levitt's estimate.
+  settled by Levitt's estimate; and of 2026-12-07 (the final review's I1): answers scored as the
+  rig's bar scores them (no response wrong; a catch-trial break a failure, which the rig is to be
+  changed to agree with), the stage bar the current stage's answers at its hardest step alone
+  (`staircase.percent_correct_stage_bar`).
 - **The sample trees for wl.works (T14)**: `docs/fixtures/reports/`, written by
   `tools/sample_reports.py` and held to it by `tests/test_samples.py` (the tool's docstring says how
   to regenerate them). Published in `wl.yaml` as `analysis-report-samples`.

@@ -28,7 +28,8 @@ from wl_xeval.figures import MAGENTA, NAVY, polish_problems
 from wl_xeval.past import Past, PastSession
 from wl_xeval.report import BlockNumbers, DeclarationRef, ReportManifest, TaskReport, WlXeval, dump
 from wl_xeval.sim import SimTrial
-from wl_xeval.staircase import Staircase, reversal_points, reversals, settled
+from wl_xeval.behavior_summary import ANSWERED, CORRECT
+from wl_xeval.staircase import Hardest, Staircase, at_hardest, reversal_points, reversals, settled
 from wl_xeval.table import Table
 
 FIXTURES = Path(__file__).parent / "fixtures" / "sessions"
@@ -44,6 +45,9 @@ STAGES = ("Alone", "Fade-in", "Crowd")
 VARIABLES = {"Fade-in": "distractor_fraction", "Crowd": "set_size"}
 #: A path with six reversals, each level a peak or a valley at least once: 6 and 5, 7 and 6, 8 and 7.
 TURNING = [4, 5, 6, 5, 6, 7, 6, 7, 8, 7, 8]
+#: Each staircased stage's hardest step: Fade-in's distractors at full, as the pop-out declares it,
+#: and Crowd's 12 discs, as its first proposal's staircase ended.
+HARDEST = {"Fade-in": {"value": 1.0, "harder": "higher"}, "Crowd": {"value": 12, "harder": "higher"}}
 WHEN = dt.datetime(2027, 1, 14, 12, tzinfo=dt.timezone.utc)
 
 
@@ -58,6 +62,7 @@ def _read(folder: Path, subject: str = "REFERENCE"):
 
 def _run(task, past=None, **settings):
     settings = {"stages": STAGES, "variables": VARIABLES, **settings}
+    settings.setdefault("hardest", {stage: step for stage, step in HARDEST.items() if stage in settings["variables"]})
     return Staircase().run(task, Staircase.Settings(**settings), past or Past.empty())
 
 
@@ -114,10 +119,12 @@ OUTCOMES = (["correct"] * 6 + ["wrong_target"] + ["correct"] * 3 + ["no_response
 def test_it_is_registered_and_keeps_the_interface():
     assert blocks.BLOCKS["staircase"] is Staircase
     assert blocks.block_problems(Staircase) == []
-    assert (Staircase.name, Staircase.version, Staircase.needs) == ("staircase", 2, frozenset({"trials"}))
+    assert (Staircase.name, Staircase.version, Staircase.needs) == ("staircase", 3, frozenset({"trials"}))
     settings = Staircase.Settings(stages=("Alone",))
     assert settings.model_dump() == {"stages": ("Alone",), "variables": {}, "skip_reversals": 2, "min_reversals": 6,
-                                     "correct": ("correct",), "full_value": "full"}
+                                     "correct": ("correct", "correct_reject"), "answered": ANSWERED, "hardest": {},
+                                     "bar_n": 50, "full_value": "full"}
+    assert settings.correct == CORRECT
     # Each default carries its reason, and Levitt's page for it.
     fields = Staircase.Settings.model_fields
     assert "engineering default" in fields["skip_reversals"].description
@@ -133,10 +140,14 @@ def test_it_is_registered_and_keeps_the_interface():
         "percent_correct_stepped": ("fraction", True, "n_stepped"),
         "n_stepped": ("trials", False, None),
         "full_task": ("0 or 1", False, None),
-        "stage_change_from_last": ("stages", False, None)}
+        "stage_change_from_last": ("stages", False, None),
+        "percent_correct_stage_bar": ("fraction", True, "n_stage_bar"),
+        "n_stage_bar": ("answers", False, None)}
     for refused in ({}, {"stages": ()}, {"stages": ("Alone",), "skip_reversals": -1},
                     {"stages": ("Alone",), "min_reversals": 0}, {"stages": ("Alone",), "settle_n": 20},
-                    {"stages": ("Alone",), "extra": 1}):
+                    {"stages": ("Alone",), "extra": 1}, {"stages": ("Alone",), "bar_n": 0},
+                    {"stages": ("Alone",), "hardest": {"Fade-in": {"value": 1.0}}},
+                    {"stages": ("Alone",), "hardest": {"Fade-in": {"value": 1.0, "harder": "up"}}}):
         with pytest.raises(ValidationError):
             Staircase.Settings(**refused)
 
@@ -385,7 +396,8 @@ def test_the_reference_popout_reads(preproc_root):
     assert result.metrics["n_stepped"] == 0
     assert result.metrics == {"stage_reached": 0, "stage_hardest_value": None, "settled_value": None,
                               "n_stepped_last": 0, "reversals": None, "percent_correct_stepped": None,
-                              "n_stepped": 0, "full_task": 0, "stage_change_from_last": None}
+                              "n_stepped": 0, "full_task": 0, "stage_change_from_last": None,
+                              "percent_correct_stage_bar": 2 / 3, "n_stage_bar": 3}
     assert [(row["block_type"], row["n"]) for row in result.tables["per_stage"].rows()] == [
         ("Alone", 3), ("Fade-in", 0), ("Crowd", 0)]
     assert result.notes == ()
@@ -609,8 +621,12 @@ def test_a_missing_value_is_left_out_of_the_reversals_and_the_rate_counts_the_de
 def test_a_true_or_false_setting_is_no_number_and_an_unstepped_stage_is_not_noted():
     trials = _crowd([True, False], ["correct"] * 2) + _stages("Alone")
     result = _run(_slice(sim.synthetic_session(trials)), variables={"Crowd": "set_size", "Alone": "nonesuch"})
+    # Alone's variable is not noted, for it has no stepped trial; its missing hardest step is, for the
+    # stage bar (Alone is the current stage, declared staircased).
     assert result.notes == ("variables: stage 'Crowd' has setting 'set_size' that is not a number, so its path "
-                            "holds no values",)
+                            "holds no values",
+                            "stage bar: stage 'Alone' steps 'nonesuch', but `hardest` names no hardest step for it, "
+                            "so no stage bar is judged")
     assert [row["value"] for row in result.tables["path"].rows()] == [None, None]
 
 
@@ -627,3 +643,107 @@ def test_the_figures_grow_with_their_names_and_stages():
     assert sessions[1][0] > sessions[0][0] and sessions[1][1] > sessions[0][1]
     (ax,) = short.figures[1].figure.get_axes()
     assert ax.get_ylim() == (-0.5, 2.5)
+
+
+# ---- The stage bar (the PI, 2026-12-07: the rig's bar to move up) ----------------------------------
+
+
+def _fade(fractions, outcomes, **more):
+    return [SimTrial(outcome, block_type="Fade-in", settings={"distractor_fraction": fraction}, **more)
+            for fraction, outcome in zip(fractions, outcomes, strict=True)]
+
+
+def _bar(task, **settings):
+    metrics = _run(task, **settings).metrics
+    return metrics["percent_correct_stage_bar"], metrics["n_stage_bar"]
+
+
+def test_the_stage_bar_counts_only_answers_at_the_current_stages_hardest_step():
+    """The PI, 2026-12-07: the stage bar counts only the answers given at the current stage's hardest
+    step, as the rig's bar to move up does. Fade-in's hardest step is its distractors at full."""
+    trials = (_stages("Alone", "Alone")
+              + _fade([0.5, 0.8, 1.0, 1.0, 0.9, 1.0, 1.0],
+                      ["correct", "correct", "correct", "wrong_target", "correct", "correct", "no_response"]))
+    bar, n = _bar(_slice(sim.synthetic_session(trials)))
+    # At 1.0: correct, wrong_target, correct, no_response. Alone's and the easier levels' are left out.
+    assert (bar, n) == (0.5, 4)
+    # Every answer of a stage without a staircase is at its hardest step.
+    assert _bar(_slice(sim.synthetic_session(_stages("Alone") * 3 + [SimTrial("abort", block_type="Alone")]))) == (
+        0.75, 4)
+
+
+def test_the_stage_bar_scores_answers_as_the_rig_and_the_pi():
+    """Right is `correct` and `correct_reject`; no response and a catch break are wrong (the PI,
+    2026-12-07); a trial that is no answer (a fixation break) is not counted."""
+    outcomes = ["correct", "correct_reject", "no_response", "catch_break", "abort", "fixation_break", "no_fixation"]
+    bar, n = _bar(_slice(sim.synthetic_session([SimTrial(outcome, block_type="Alone") for outcome in outcomes])))
+    assert (bar, n) == (0.4, 5)
+
+
+def test_the_stage_bar_is_the_trailing_visit_to_the_last_stage():
+    """The rig starts its windows afresh at a stage's entry: after a fall back to Fade-in and a return
+    to Crowd, only Crowd's last visit counts."""
+    trials = (_crowd([12, 12], ["wrong_target", "wrong_target"]) + _fade([1.0], ["correct"])
+              + _crowd([12, 12, 12], ["correct", "correct", "wrong_target"]))
+    assert _bar(_slice(sim.synthetic_session(trials))) == (pytest.approx(2 / 3), 3)
+    # Ending in Fade-in, the bar is Fade-in's.
+    assert _bar(_slice(sim.synthetic_session(trials + _fade([1.0], ["abort"])))) == (0.0, 1)
+
+
+def test_frozen_and_full_task_trials_feed_no_bar_and_end_no_visit():
+    """A trial drawn with the training switch frozen or on the full task feeds no bar, and the stage
+    it was drawn from goes on after it, as the rig's replay of a record passes over it."""
+    trials = (_fade([1.0, 1.0], ["correct", "correct"], shaping="on")
+              + [SimTrial("wrong_target", block_type="Crowd", shaping="full")]
+              + _fade([1.0], ["wrong_target"], shaping="frozen") + _fade([1.0], ["abort"], shaping="on"))
+    assert _bar(_slice(sim.synthetic_session(trials))) == (pytest.approx(2 / 3), 3)
+
+
+def test_the_stage_bar_is_the_last_bar_n_answers():
+    trials = _fade([1.0] * 60, ["wrong_target"] * 10 + ["correct"] * 50)
+    assert _bar(_slice(sim.synthetic_session(trials))) == (1.0, 50)
+    assert _bar(_slice(sim.synthetic_session(trials)), bar_n=55) == (pytest.approx(50 / 55), 55)
+
+
+def test_an_eased_trial_is_left_out_of_the_stage_bar():
+    """A trial a person's live change eased does not count toward moving up (wl-xcon's C3; the PI's
+    Q8), where the trials say so."""
+    task = _slice(sim.synthetic_session(_fade([1.0] * 4, ["correct", "wrong_target", "wrong_target", "correct"])))
+    assert _bar(task) == (0.5, 4)
+    eased = Table({**{name: task.trials[name] for name in task.trials.columns}, "eased": np.array([0, 1, 1, 0])})
+    assert _bar(dataclasses.replace(task, trials=eased)) == (1.0, 2)
+
+
+def test_at_hardest_is_the_value_or_beyond_it_the_harder_way():
+    """wl-xcon's `task.at_hardest`: equal to within 1e-9, or beyond the last level the harder way;
+    a value that is no finite number never is."""
+    values = np.array([1.0, 1.0 + 1e-10, 0.9999, 1.2, np.nan, np.inf])
+    assert list(at_hardest(values, Hardest(value=1.0, harder="higher"))) == [True, True, False, True, False, False]
+    assert list(at_hardest(values, Hardest(value=1.0, harder="lower"))) == [True, True, True, False, False, False]
+    fading = _fade([0.4, 0.2, 0.2], ["correct", "correct", "wrong_target"])
+    assert _bar(_slice(sim.synthetic_session(fading)), hardest={"Fade-in": {"value": 0.2, "harder": "lower"}}) == (
+        0.5, 2)
+
+
+def test_a_stage_bar_that_cannot_be_judged_says_why():
+    trials = _fade([1.0, 1.0], ["correct", "correct"])
+    result = _run(_slice(sim.synthetic_session(trials)), hardest={})
+    assert (result.metrics["percent_correct_stage_bar"], result.metrics["n_stage_bar"]) == (None, 0)
+    assert "stage bar: stage 'Fade-in' steps 'distractor_fraction', but `hardest` names no hardest step for it, " \
+           "so no stage bar is judged" in result.notes
+    result = _run(_slice(sim.synthetic_session(trials)), hardest={**HARDEST, "Alone": {"value": 1, "harder": "lower"}})
+    assert "hardest: 'Alone' has no staircase in `variables`, so its hardest step is not read" in result.notes
+    frozen = _run(_slice(sim.synthetic_session(_fade([1.0], ["correct"], shaping="frozen"))))
+    assert frozen.metrics["n_stage_bar"] == 0
+    assert "stage bar: no trial was drawn with the training switch on, so no answer fed a bar" in frozen.notes
+    empty = _run(_slice(sim.synthetic_session(_stages("Other"))))
+    assert (empty.metrics["percent_correct_stage_bar"], empty.metrics["n_stage_bar"]) == (None, 0)
+
+
+def test_a_correct_rejection_is_a_staircases_success():
+    """The rig's staircase reads a correct rejection as a success (`task.RIGHT`; TSK-33), so the
+    stepped trials' rate does too."""
+    trials = _crowd([4, 4, 4, 4], ["correct", "correct_reject", "wrong_target", "false_alarm"])
+    result = _run(_slice(sim.synthetic_session(trials)))
+    assert result.metrics["percent_correct_stepped"] == 0.5
+    assert [row["correct"] for row in result.tables["path"].rows()] == [True, True, False, False]

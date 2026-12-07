@@ -6,15 +6,25 @@ branch at `f52868d9` holds the same). An outcome wl-xcon does not name (an older
 `"error"`) is kept under its own word, in the family `"other"`.
 
 **What counts, as defaults from those families** (the plan's Task 7, the builder's, but for the
-PI's rule on `abort` below; each a setting a declaration may change):
-- a trial is *answered* when the animal answered after the go: every outcome of the target,
-  distractor and withhold families, with `abort` (it went somewhere that was neither target nor
-  distractor), `target_break` and `catch_break` (`ANSWERED`);
+PI's rules on `abort`, `no_response` and `catch_break` below; each a setting a declaration may
+change):
+- a trial is *answered* when the go came and the animal's answer was scored: every outcome of the
+  target, distractor and withhold families, with `abort` (it went somewhere that was neither
+  target nor distractor), `no_response` (no saccade before the window closed), `target_break` and
+  `catch_break` (`ANSWERED`);
 - an answered trial is *correct* when it ended `correct` or `correct_reject` (`CORRECT`). An
   outcome named correct that is not answered is not counted, since `percent_correct` is over the
   answered trials.
 
-**An abort counts as wrong** (the decision, in the form of wl-xcon's `docs/references/decisions.md`):
+**Scored as the rig's bar scores it** (wl-xcon `paradigms` at `62edee3b`: `task.staircase_verdict`,
+which `scheduler._bar` reads; `RIGHT` and `STAIRCASE_FAILURES` in `wl_xcon/task.py`): its right
+answers are `CORRECT`, its failures every other answer of the target, distractor and withhold
+families with `no_response`, `target_break` and `abort` (TSK-33, the PI's "wrong target and no
+response are failures"). `ANSWERED` is those, with `catch_break`, which the PI rules a failure
+where the rig does not yet count it (below). Each rule, in the form of wl-xcon's
+`docs/references/decisions.md`:
+
+**An abort counts as wrong.**
 - *Decided:* 2026-12-06, the PI, asked again in plain terms after wl-xeval's Task 13 had described
   `abort` wrongly (as looking away before the go): of a saccade after the go that lands on no
   disc, "Count it as wrong". It is an answer, in `answered`, and not correct; its share,
@@ -23,9 +33,26 @@ PI's rule on `abort` below; each a setting a declaration may change):
 - *Basis:* PI decision. In wl-xcon `abort` is the residual, "the animal went somewhere that was
   neither target nor distractor" (`wl_xcon/task.py`, `Outcome`); in the pop-out it is a look after
   the go that lands on no disc (wl-xtasks' `parts/next_saccade.py`, "astray"). It agrees with the
-  rig, whose staircase and bars count it a failure (`wl_xcon/task.py`, `STAIRCASE_FAILURES`;
-  TSK-33, TSK-72). Leaving the fixation point before the go ends `fixation_break`, which is no
-  answer and is reported as `share_fixation_break`.
+  rig, whose staircase and bars count it a failure (`STAIRCASE_FAILURES`; TSK-33, TSK-72). Leaving
+  the fixation point before the go ends `fixation_break`, which is no answer and is reported as
+  `share_fixation_break`.
+
+**No response counts as wrong.**
+- *Decided:* 2026-12-07, the PI, answering wl-xeval build 1's final review (I1): the go comes and
+  no saccade is made before the window closes; it counts as wrong, as the rig counts it. Until
+  then it was left out of the answers here, as "no engagement".
+- *Where:* `ANSWERED` here, and so `outcome_grid`; its share, `share_no_response`, is still
+  reported beside it.
+- *Basis:* PI decision, which is the rig's own rule (`STAIRCASE_FAILURES`, TSK-33).
+
+**A break on a catch trial counts as a failure.**
+- *Decided:* 2026-12-07, the PI, answering the same review: on a catch trial (no odd disc, where
+  the right answer is to keep fixating) a break is a failure. The rig ignores it today (its
+  `staircase_verdict` gives it neither right nor wrong), and the PI says that is the rig's
+  mistake: wl-xcon is to be changed to agree, separately. Until it is, this rule and the rig's
+  bar differ on `catch_break` alone.
+- *Where:* `ANSWERED` here (it was there already), and `n_catch`, whose catches it ends one of.
+- *Basis:* PI decision.
 
 **A catch trial is known by its array, or by how it ended** (XE-004, the coordinator's ruling of
 2026-12-06): a trial whose array names no target (a `set_size` with a null `target_place`,
@@ -103,11 +130,12 @@ FAMILIES: dict[str, str] = {
 
 #: The outcomes that are a right answer (the default of the setting `correct`).
 CORRECT: tuple[str, ...] = ("correct", "correct_reject")
-#: Every outcome in which the animal answered after the go (the default of the setting `answered`).
-#: `abort` with them: the PI's rule of 2026-12-06, "Count it as wrong" (the module's docstring).
+#: Every outcome whose answer is scored (the default of the setting `answered`), as the rig's bar
+#: scores it: `abort` (the PI's rule of 2026-12-06, "Count it as wrong") and `no_response` (his of
+#: 2026-12-07) with them, and `catch_break`, his failure of 2026-12-07 (the module's docstring).
 ANSWERED: tuple[str, ...] = (*(outcome for outcome, family in FAMILIES.items()
                                if family in ("target", "distractor", "withhold")),
-                             "abort", "target_break", "catch_break")
+                             "abort", "no_response", "target_break", "catch_break")
 #: The outcomes only a catch trial ends in.
 CATCH: tuple[str, ...] = ("correct_reject", "false_alarm", "catch_break")
 #: The outcomes whose share of every trial is a metric, `share_<outcome>`.
@@ -405,7 +433,8 @@ class BehaviorSummary:
     share of each way of not answering, correct rejections, and the same by group and over time."""
 
     name = "behavior_summary"
-    version = 1
+    #: 2 since `no_response` is an answer, and wrong (the PI, 2026-12-07); 1 left it out.
+    version = 2
     needs = frozenset({"trials"})
 
     class Settings(BaseModel):
@@ -413,7 +442,7 @@ class BehaviorSummary:
 
         #: The answered outcomes that are a right answer.
         correct: tuple[str, ...] = CORRECT
-        #: The outcomes in which the animal answered after the go.
+        #: The outcomes whose answer is scored, right or wrong (`ANSWERED`: the rig's bar's, and the PI's).
         answered: tuple[str, ...] = ANSWERED
         #: How many of the last answered trials `percent_correct_last_n` is over.
         last_n: int = Field(default=50, ge=1)

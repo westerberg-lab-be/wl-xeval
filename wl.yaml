@@ -5,6 +5,9 @@
 schema: 1
 slug: wl-xeval
 class: pipeline
+# `scaffolded` as wl-orchestrator's registry says, which a package's stage follows: `main` still
+# holds the skeleton alone. It moves to `active`, here and in the registry together, when build 1
+# merges (XE-015).
 lifecycle: scaffolded
 visibility: public
 remote: https://github.com/westerberg-lab-be/wl-xeval.git
@@ -95,7 +98,7 @@ publishes:
       report.json (task_report.json) and each block's numbers.json
       (block_numbers.json), with its figures as PNG. A task's folder is
       replaced whole and alone. Every number is strict JSON (a missing one is
-      null), each metric carries its unit, and each file's byte bound is
+      null, a count a whole number), each metric carries its unit, and each file's byte bound is
       stated in its schema as x-max-bytes; a file over its bound is refused
       whole, never cut. Exported from the pydantic models by `wlxe schemas
       export`, kept current by a CI diff. Provisional until wl.works' 18a-2
@@ -119,8 +122,9 @@ publishes:
     what: >-
       The block catalogue: each analysis block's name, version, needs, its
       settings' JSON Schema, and each metric's unit, description, whether it
-      may be flagged, and the metric holding its count. Empty until the first
-      block (the plan's T7).
+      may be flagged, and the metric holding its count. Seven blocks since
+      build 1: behavior_summary, outcome_grid, reaction_times, staircase,
+      session_stats, eye_dynamics and history.
 
   - name: analysis-report-samples
     kind: test-fixture

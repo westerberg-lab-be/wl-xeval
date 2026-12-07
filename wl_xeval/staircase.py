@@ -253,6 +253,11 @@ class Staircase:
         hardest: dict[str, Hardest] = Field(default_factory=dict, description=(
             "Each staircased stage's hardest step, by its block type: the value of its setting there, and which "
             "way is harder. A stage without a staircase is at its hardest step on every trial."))
+        units: dict[str, str] = Field(default_factory=dict, description=(
+            "Each staircased setting's unit, by the setting's own name, as the task declares it (its setting's "
+            "`unit` in wl-xtasks' `tasks/index.json`): the unit `stage_hardest_value` and `settled_value` are in, "
+            "which the catalogue can only call the setting's. Shown beside the setting in the figures; a setting "
+            "without one is shown by its name alone."))
         bar_n: int = Field(default=50, ge=1, description=(
             "How many of the current stage's last answers at its hardest step the stage bar counts: the task's "
             "`move_up_window` (the pop-out's 50, the PI's \"last 50\")."))
@@ -441,7 +446,11 @@ def _path(staircased: list[_Stage], settings: BaseModel) -> Figure:
         no_data(ax, "no stepped trials")
         return Figure(name="path", title="Staircase path, by stage", figure=fig,
                       alt="No stepped trials with a value in a staircased stage, so no staircase path.")
-    longest = max(len(label(stage.variable)) for stage in staircased)
+    def ylabel(variable: str) -> str:
+        unit = settings.units.get(variable.removeprefix(SETTING_PREFIX))
+        return label(variable) + (f" ({unit})" if unit else "")
+
+    longest = max(len(ylabel(stage.variable)) for stage in staircased)
     # Wide enough for the y label's words beside the ticks, at about 0.06 inches a 7 pt character.
     fig = new_figure(max(6.0, 5.2 + 0.06 * longest), 0.7 + 1.6 * len(staircased))
     axes = fig.subplots(len(staircased), 1, sharex=True, squeeze=False)[:, 0]
@@ -455,7 +464,7 @@ def _path(staircased: list[_Stage], settings: BaseModel) -> Figure:
             ax.scatter(ids[~right], values[~right], s=12, facecolors="none", edgecolors=NAVY, linewidths=0.8,
                        zorder=2)
         ax.set_title(stage.name)
-        ax.set_ylabel(label(stage.variable))
+        ax.set_ylabel(ylabel(stage.variable))
         span = values.max() - values.min()
         pad = 0.1 * span if span else max(0.5, 0.1 * abs(float(values[0])))
         ax.set_ylim(values.min() - pad, values.max() + pad)

@@ -123,7 +123,7 @@ def test_it_is_registered_and_keeps_the_interface():
     settings = Staircase.Settings(stages=("Alone",))
     assert settings.model_dump() == {"stages": ("Alone",), "variables": {}, "skip_reversals": 2, "min_reversals": 6,
                                      "correct": ("correct", "correct_reject"), "answered": ANSWERED, "hardest": {},
-                                     "bar_n": 50, "full_value": "full"}
+                                     "units": {}, "bar_n": 50, "full_value": "full"}
     assert settings.correct == CORRECT
     # Each default carries its reason, and Levitt's page for it.
     fields = Staircase.Settings.model_fields
@@ -283,6 +283,28 @@ def test_a_session_in_no_stage_reaches_none_and_says_why():
     assert (result.metrics["stage_reached"], result.metrics["stage_change_from_last"]) == (None, None)
     assert result.notes == ("block type 'Other' is not one of the stages, so it counts toward none",
                             "block type 'Warm-up' is not one of the stages, so it counts toward none")
+
+
+def test_an_undated_session_changes_from_no_earlier_one():
+    """The final review's Minor 3: an undated session is before nothing, so it compares its stage
+    with no other session's, rather than with the newest."""
+    view = sim.synthetic_session(_stages("Alone", "Fade-in"))
+    view = dataclasses.replace(view, identity=dataclasses.replace(view.identity, session_datetime=None))
+    (task,) = view.tasks()
+    result = _run(view.for_task(task), _past(0, 2))
+    assert (result.metrics["stage_reached"], result.metrics["stage_change_from_last"]) == (1, None)
+    assert result.figures[1].alt.startswith("The stage reached in each of 0 earlier sessions")
+
+
+def test_a_staircased_settings_unit_is_shown_beside_it():
+    """The final review's Minor 6: the path's axis names the setting's unit where it is declared."""
+    trials = _fade([0.4, 0.6], ["correct", "correct"], stepped=1)
+    result = _run(_slice(sim.synthetic_session(trials)), units={"distractor_fraction": "fraction"})
+    (ax,) = result.figures[0].figure.get_axes()
+    assert ax.get_ylabel() == "Distractor fraction (fraction)"
+    assert _run(_slice(sim.synthetic_session(trials))).figures[0].figure.get_axes()[0].get_ylabel() == (
+        "Distractor fraction")
+    assert polish_problems(result.figures[0].figure) == []
 
 
 def test_the_change_is_measured_from_sessions_before_this_one():

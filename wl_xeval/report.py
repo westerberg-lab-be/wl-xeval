@@ -242,7 +242,10 @@ class BlockNumbers(_Model):
     block: str
     block_version: int
     settings: dict[str, Any] = Field(default_factory=dict)
-    metrics: dict[str, float | None]
+    #: Each metric as its block gave it: **a count stays a whole number** (`"n_trials": 78`, not
+    #: `78.0`; the final review's Minor 8), any other number a float, and None for none. `int`
+    #: comes first so pydantic keeps an int an int.
+    metrics: dict[str, int | float | None]
     units: dict[str, str]
     tables: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
     notes: list[str] = Field(default_factory=list)
@@ -270,8 +273,9 @@ class BasisModel(_Model):
 class ExpectationResult(_Model):
     id: str
     metric: str
-    value: float | None = None
-    n: float | None = None
+    #: The metric's value and its count as its block's numbers hold them: a count whole.
+    value: int | float | None = None
+    n: int | float | None = None
     at_least: float | None = None
     at_most: float | None = None
     result: Literal["met", "not_met", "not_evaluable"]

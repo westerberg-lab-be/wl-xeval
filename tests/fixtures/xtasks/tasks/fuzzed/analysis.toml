@@ -52,8 +52,8 @@ basis = "engineering: a sample's bar, set not to be met"
 id = "quick_enough"
 metric = "reaction_times.median_rt_s"
 at_most = 0.4
-basis = "[@fischer1983saccadic]"
-note = "Not evaluable here: the block is skipped, for this record has no eye data."
+basis = "engineering: a sample's value, from no paper and no rule"
+note = "A sample value, set only so the expectation has a bound. Not evaluable here: the block is skipped, for this record has no eye data."
 
 [[expectations]]
 id = "the_failed_block"

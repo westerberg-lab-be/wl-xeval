@@ -159,6 +159,9 @@
         "n": {
           "anyOf": [
             {
+              "type": "integer"
+            },
+            {
               "type": "number"
             },
             {
@@ -189,6 +192,9 @@
         },
         "value": {
           "anyOf": [
+            {
+              "type": "integer"
+            },
             {
               "type": "number"
             },

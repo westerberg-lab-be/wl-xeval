@@ -23,7 +23,13 @@ number is as wl-xcon wrote it.
 - The two machines' paths now share the one root, so the paths no longer say which machine wrote
   them; the note below says so for each session.
 
-`tests/test_fixtures.py` fails if the head of a macOS or Linux home folder, an actor that is not a
+**Scrubbed again 2026-12-07 (the final review's Minor 2).** `mixed-old-new-runs.jsonl` held a
+host's scratch folder at the head of 6 paths (`task`, `task_file` and the preflight's "bounded
+config" line, in each of its 3 runs); that head now reads `/placeholder-root/` too, the rest of
+each path kept.
+
+`tests/test_fixtures.py` fails if the head of a macOS or Linux home folder, or of a host's
+private temporary folder, an actor that is not a
 role, or a name of the person this repository's `LICENSE` names appears under `tests/fixtures`,
 this file included.
 

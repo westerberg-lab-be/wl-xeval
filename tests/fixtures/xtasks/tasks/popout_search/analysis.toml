@@ -1,9 +1,10 @@
 # A copy of wl-xtasks' `tasks/popout_search/analysis.toml` for wl-xeval's sample report trees
-# (`tools/sample_reports.py`), taken 2026-12-07 from its branch `popout-analysis` at 41e9c56, as the
-# PI approved it on 2026-12-06 and ruled on its stage bar on 2026-12-07. Its settings, expectations and flags are as written there; its
-# comments are left out and its `designed_by` reads a role (wl-xeval is public). Neither is part of
-# a declaration's version, so this copy's version is the original's. The original, with its
-# reasons, is the one the lab runs; this copy moves only when the samples are regenerated.
+# (`tools/sample_reports.py`), taken 2026-12-07 from its branch `popout-analysis` at 42ad8c4, as the
+# PI approved it on 2026-12-06 and ruled on its stage bar on 2026-12-07. Its settings, expectations
+# and flags are as written there; its comments are left out and its `designed_by` reads a role
+# (wl-xeval is public). Neither is part of a declaration's version, so this copy's version is the
+# original's. The original, with its reasons, is the one the lab runs; this copy moves only when the
+# samples are regenerated.
 format = 1
 task = "popout_search"
 title = "Pop-out search: base analyses"
@@ -50,6 +51,7 @@ name = "staircase"
 stages = ["Alone", "Fade-in", "Crowd"]
 variables = { "Fade-in" = "distractor_fraction" }
 hardest = { "Fade-in" = { value = 1.0, harder = "higher" } }
+units = { distractor_fraction = "fraction" }
 bar_n = 50
 
 [[blocks]]

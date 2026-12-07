@@ -893,6 +893,14 @@
             "title": "Stages",
             "type": "array"
           },
+          "units": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Each staircased setting's unit, by the setting's own name, as the task declares it (its setting's `unit` in wl-xtasks' `tasks/index.json`): the unit `stage_hardest_value` and `settled_value` are in, which the catalogue can only call the setting's. Shown beside the setting in the figures; a setting without one is shown by its name alone.",
+            "title": "Units",
+            "type": "object"
+          },
           "variables": {
             "additionalProperties": {
               "type": "string"

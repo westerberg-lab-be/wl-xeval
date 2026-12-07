@@ -35,16 +35,22 @@ to XE6.** `main` holds T0 alone (the skeleton, registered in wl-orchestrator as 
 
 ## What is next
 
-1. The whole-build review of `build-1` against `main`, then its fixes.
-2. CI on `build-1`, every job read to its end; then the merge, which is the PI's, by name.
-3. After the merge: wl.works builds its readers against the sample trees (its 18a-2), and wl-xtasks
-   merges `popout-analysis` (XE-012).
+1. The final review of `build-1` (2026-12-07) is answered: its I1 and its nine minor findings are
+   fixed on the branch (`git log` names each). Its I2 stands: CI cannot pass
+   until wl-xtasks' `popout-analysis` (now with the stage bar's declaration) is on its `main`, with
+   wl-xcon's `popout-analysis` beside it.
+2. CI on `build-1`, every job read to its end; then the merges, in that order, each the PI's by name.
+3. After the merge: wl.works builds its readers against the sample trees (its 18a-2), wl-xtasks merges `popout-analysis` (XE-012), and the lifecycle moves (XE-015).
 
 ## Open with other repositories
 
 - **wl-xpreproc**: P1 (the NWB reader), P2 (test files), P3 (the behaviour job) and P4 (phase 2)
   wait on it; P5 is answered (`docs/pending-wl-preproc-amendments.md`).
-- **wl.works**: W1 to W6 accepted (`docs/pending-wl-works-amendments.md`).
+- **wl.works**: W1 to W6 accepted (`docs/pending-wl-works-amendments.md`). To tell it with the
+  merge: since the final review a count is an integer in `numbers.json` and in an expectation's
+  `value` and `n`, and `behavior_summary`, `outcome_grid` (2) and `staircase` (3) moved version.
+- **wl-xcon**: a break on a catch trial is to count as a failure on the rig too (the PI,
+  2026-12-07); filed there separately. Until then the stage bar here and the rig's differ on it.
 - **wl-xtasks**: X1 and X2 (`docs/pending-wl-xtasks-amendments.md`).
 - Every deferred finding is a line in `docs/backlog.md`.
 

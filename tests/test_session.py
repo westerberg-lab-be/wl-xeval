@@ -53,7 +53,7 @@ def test_an_old_record_s_path_becomes_its_stem_and_is_noted(preproc_root, tmp_pa
     assert view.for_task("search").run_numbers == (1, 2, 3)
     [note] = view.task_notes()
     assert note.startswith("run 1: ")
-    assert "/tmp/claude-501/s/890777002418/scratchpad/mixed/tasks/search.py" in note
+    assert "/placeholder-root/mixed/tasks/search.py" in note
     assert "'search'" in note
 
 

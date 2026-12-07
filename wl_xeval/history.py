@@ -84,6 +84,8 @@ _WIDTH_IN = 6.4
 _AXES_IN = 5.4
 _GAP_IN = 0.2
 _PANEL_IN = 1.35
+#: A panel's height, inches, for a series with no value: a band holding its title and "no values".
+_EMPTY_IN = 0.5
 #: How many days the date axis reaches past the first and last sessions, at least: a history of
 #: one day still reads in days, not hours.
 _PAD_DAYS = 2.0
@@ -186,7 +188,9 @@ class History:
     def run(self, task: TaskSlice, settings: BaseModel, past: Past) -> BlockResult:
         identity = task.session.identity
         this = past.this_session
-        earlier = past.sessions(identity.session_datetime, include_demo=settings.include_demo)
+        # An undated session is before nothing and after nothing: no earlier session is shown with it.
+        earlier = ([] if identity.session_datetime is None
+                   else past.sessions(identity.session_datetime, include_demo=settings.include_demo))
         notes: list[str] = []
         # This session's own earlier report, read again when it is re-run, is not a later session.
         later = 0 if identity.session_datetime is None else sum(
@@ -234,7 +238,8 @@ class History:
             notes.append("this session is a demo: it is shown here, and left out of later sessions' history unless "
                          "include_demo")
         if identity.session_datetime is None:
-            notes.append("this session has no date, so it is counted but not placed in time")
+            notes.append("this session has no date, so no earlier session is shown with it, and it is not placed in "
+                         "time")
         no_day = sum(1 for session in earlier if _lab_day(session.manifest.session_id) is None) + int(
             identity.session_datetime is not None and _lab_day(identity.session_id) is None)
         if no_day:
@@ -251,11 +256,12 @@ class History:
             "first_session": None if first is None else first.timestamp(),
         }
         units = _units(settings.series, this.numbers, earlier)
+        shown = _shown(settings.series, this.numbers, earlier)
         return BlockResult(metrics=metrics,
                            tables={"series": _series_table(rows, settings.series),
                                    "markers": Table.from_rows(markers, columns=("identifier", "session_datetime",
                                                                                 "kind", "from", "to"))},
-                           figures=(_figure(rows, settings.series, units, markers),), notes=tuple(notes))
+                           figures=(_figure(rows, settings.series, units, markers, shown),), notes=tuple(notes))
 
 
 def _lab_day(session_id: str | None) -> tuple[dt.date, int] | None:
@@ -420,15 +426,69 @@ def _units(series: Sequence[str], present: Mapping[str, BlockNumbers], earlier: 
     return out
 
 
-def _title(key: str, series: Sequence[str], units: Mapping[str, str]) -> str:
+#: A unit a metric's catalogue gives in place of its setting's, which `_shown` resolves.
+SETTING_UNIT = "setting's unit"
+#: A metric's unit that is a stage, drawn by the stages' names (`_shown`).
+STAGE_UNIT = "stage"
+
+
+def _latest(block: str, present: Mapping[str, BlockNumbers], earlier: Sequence[PastSession]) -> BlockNumbers | None:
+    """`block`'s numbers: this session's, else the latest earlier session's."""
+    if block in present:
+        return present[block]
+    return next((session.numbers[block] for session in reversed(earlier) if block in session.numbers), None)
+
+
+def _staircased(numbers: BlockNumbers) -> str | None:
+    """The setting a `staircase` result's last staircased stage steps: the furthest stage of its
+    `per_stage` with a value, its setting in `variables`; the one setting where it names one alone."""
+    variables = numbers.settings.get("variables") or {}
+    stepped = [row.get("block_type") for row in numbers.tables.get("per_stage", []) if row.get("last_value") is not None]
+    if stepped and stepped[-1] in variables:
+        return str(variables[stepped[-1]])
+    settings = set(variables.values())
+    return str(settings.pop()) if len(settings) == 1 else None
+
+
+def _shown(series: Sequence[str], present: Mapping[str, BlockNumbers], earlier: Sequence[PastSession]
+           ) -> dict[str, dict]:
+    """How each series is shown beyond its label (XE review, Minor 6): `setting` and `unit` for a
+    metric in its setting's unit (the `staircase` block's settled value and hardest value: the
+    setting its last staircased stage steps, and that setting's unit as the block's `units`
+    declares it), and `stages` for a metric whose unit is a stage, the block's own `stages`, so a
+    stage is drawn by its name. Each read from this session's numbers, else the latest earlier."""
+    out: dict[str, dict] = {}
+    for key in series:
+        block, _, metric = key.partition(".")
+        numbers = _latest(block, present, earlier)
+        if numbers is None:
+            continue
+        unit = numbers.units.get(metric)
+        if unit == SETTING_UNIT:
+            setting = _staircased(numbers)
+            declared = (numbers.settings.get("units") or {}).get(setting) if setting else None
+            out[key] = {"setting": setting, "unit": declared}
+        elif unit == STAGE_UNIT and numbers.settings.get("stages"):
+            out[key] = {"stages": [str(stage) for stage in numbers.settings["stages"]]}
+    return out
+
+
+def _title(key: str, series: Sequence[str], units: Mapping[str, str], shown: Mapping[str, dict] | None = None
+           ) -> str:
     """A panel's title: the metric's plain label, its block's when two series share the metric's
-    name, and its unit."""
+    name, and its unit. **A metric in its setting's unit names that setting and the setting's own
+    unit** (`_shown`), and none where neither is known: never the catalogue's placeholder."""
     from wl_xeval.figures import label, phrase
 
     block, _, metric = key.partition(".")
     shared = sum(1 for other in series if other.partition(".")[2] == metric) > 1
     text = label(metric) + (f", {phrase(block)}" if shared else "")
     unit = units.get(key)
+    if unit == SETTING_UNIT:
+        about = (shown or {}).get(key, {})
+        if about.get("setting"):
+            text += f", {phrase(about['setting'])}"
+        unit = about.get("unit")
     if not unit or unit.lower() in text.lower().split():
         return text
     return f"{text} ({unit.replace('_', ' ')})"
@@ -517,8 +577,8 @@ def _groups(markers: Sequence[dict], x_of: Mapping[str, float], gap: float) -> l
     return groups
 
 
-def _figure(rows: Sequence[_Row], series: Sequence[str], units: Mapping[str, str], markers: Sequence[dict]
-            ) -> Figure:
+def _figure(rows: Sequence[_Row], series: Sequence[str], units: Mapping[str, str], markers: Sequence[dict],
+            shown: Mapping[str, dict] | None = None) -> Figure:
     """A panel a series, over the sessions' lab days, sharing the date axis: each earlier session
     a navy dot (a demo open), joined in order, and this one in magenta (the one accent); each
     marker a hairline across the panels, labeled by its kind level beside it just above them (in a
@@ -550,10 +610,12 @@ def _figure(rows: Sequence[_Row], series: Sequence[str], units: Mapping[str, str
         placed = _label_rows(groups, low, high)
     rows_used = 1 + max((row for _, row, _ in placed), default=-1)
     strip_in = _ROW_IN * rows_used
-    height = 0.75 + _PANEL_IN * len(series) + strip_in
+    # A series with no value is a short band saying so, not a full panel (the review's Minor 6).
+    panels = [_PANEL_IN if any(row.values[key] is not None for row in dated) else _EMPTY_IN for key in series]
+    height = 0.75 + sum(panels) + strip_in
     fig = new_figure(_WIDTH_IN, height)
     fig.suptitle(title)
-    ratios = ([strip_in] if groups else []) + [_PANEL_IN] * len(series)
+    ratios = ([strip_in] if groups else []) + panels
     axes = list(fig.subplots(len(ratios), 1, sharex=True, squeeze=False, height_ratios=ratios)[:, 0])
     if groups:
         strip = axes.pop(0)
@@ -572,7 +634,7 @@ def _figure(rows: Sequence[_Row], series: Sequence[str], units: Mapping[str, str
     drawn = []
     for ax, key in zip(axes, series, strict=True):
         values = np.array([np.nan if row.values[key] is None else row.values[key] for row in dated], dtype=float)
-        ax.set_title(_title(key, series, units), loc="left")
+        ax.set_title(_title(key, series, units, shown), loc="left")
         if not np.isfinite(values).any():
             no_data(ax, "no values")
             continue
@@ -591,7 +653,12 @@ def _figure(rows: Sequence[_Row], series: Sequence[str], units: Mapping[str, str
         if not earlier.all():
             ax.scatter(x[~earlier], values[~earlier], s=22, color=MAGENTA, linewidths=0, zorder=3)
         finite = values[np.isfinite(values)]
-        if np.all(finite == np.round(finite)):
+        stages = (shown or {}).get(key, {}).get("stages")
+        if stages and np.all((finite == np.round(finite)) & (finite >= 0) & (finite < len(stages))):
+            # A stage by its name, every stage of the block's up the side, easiest at the bottom.
+            ax.set_yticks(range(len(stages)), stages)
+            ax.set_ylim(-0.5, len(stages) - 0.5)
+        elif np.all(finite == np.round(finite)):
             # A count, or a stage's index, ticks in whole numbers only.
             ax.yaxis.set_major_locator(MaxNLocator(integer=True, min_n_ticks=1))
     axes[-1].set_xlim(low, high)

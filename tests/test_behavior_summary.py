@@ -563,3 +563,14 @@ def test_a_key_named_twice_groups_once():
                                           view.conditions)
     assert (kept, notes) == (("setting_odd_color", "condition"), ())
     assert trials.columns == task.trials.columns
+
+
+def test_counts_are_written_whole():
+    """The final review's Minor 8: a count is written as a whole number in numbers.json, a fraction
+    as a float, so a reader need not round what was never a fraction."""
+    _, numbers, _ = runner.run_block(BehaviorSummary, _synthetic(["correct", "wrong_target", "no_fixation"]), {},
+                                     Past.empty())
+    text = dump(numbers).decode()
+    assert '"n_trials":3,' in text and '"n_answered":2,' in text and '"n_catch":0' in text
+    assert '"percent_correct":0.5,' in text
+    assert all(isinstance(numbers.metrics[key], int) for key in ("n_trials", "n_answered", "n_last", "n_catch"))

@@ -15,7 +15,7 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 
 **Finding one.** Grep the ID, a block, a repository (`wl-preproc`) or a file. The sections: brainstorms the PI asked to have later; features no plan covers yet; defects and review findings deliberately not fixed; debt; anything that needs the rig or other hardware; and asks of, or waits on, other repositories.
 
-**Next free ID: XE-015.**
+**Next free ID: XE-017.**
 
 ## Brainstorms queued for the PI
 
@@ -40,7 +40,9 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 
 ## Waiting on another repository
 
-- **XE-012** The pop-out's declaration in the samples' fixtures (`tests/fixtures/xtasks/tasks/popout_search/`) is a scrubbed copy of wl-xtasks' unmerged `popout-analysis` branch (41e9c56), and the suite's pop-out declaration test reads that branch; refresh the copy, and point CI's checkout, at wl-xtasks' main once the branch merges. — 2026-12-07, [the plan's Task 14](superpowers/plans/2026-12-06-wl-xeval.md#task-14-sample-report-trees-for-wlworks-and-the-build-closed) — waits on: wl-xtasks merging `popout-analysis`
+- **XE-012** The pop-out's declaration in the samples' fixtures (`tests/fixtures/xtasks/tasks/popout_search/`) is a scrubbed copy of wl-xtasks' unmerged `popout-analysis` branch (42ad8c4), and the suite's pop-out declaration test reads that branch; refresh the copy, and point CI's checkout, at wl-xtasks' main once the branch merges. — 2026-12-07, [the plan's Task 14](superpowers/plans/2026-12-06-wl-xeval.md#task-14-sample-report-trees-for-wlworks-and-the-build-closed) — waits on: wl-xtasks merging `popout-analysis`
 - **XE-013** The sample trees' rig records are wl-xcon's reference sessions, run at a simulator's speed (each trial milliseconds long, `popout-standard`'s every event at one instant), so their eye and reaction-time numbers show only the tree's layout; regenerate them from wl-xpreproc's test files with real timing. — 2026-12-07, [the plan's Task 14](superpowers/plans/2026-12-06-wl-xeval.md#task-14-sample-report-trees-for-wlworks-and-the-build-closed) — waits on: wl-xpreproc's P2
 - **XE-014** The staircase counts a stage's reversals across every visit to it as one path, since wl-xcon's TSK-57 resumes a stage where its staircase was, but the rig record cannot tell a resumed staircase from one restarted at the floor, so a restart would count as the staircase's own move. — 2026-12-06, [the plan's Task 9](superpowers/plans/2026-12-06-wl-xeval.md#task-9-block-staircase) — waits on: wl-xcon recording a staircase restart in the rig record
 - **XE-005** `wlxe rerun` opens each file twice, once for its date and once for its run, since no reader gives a file's date alone; read the date alone once wl-preproc publishes its reader. — 2026-12-06, [the plan's Task 12](superpowers/plans/2026-12-06-wl-xeval.md#task-12-block-history-and-wlxe-rerun) — waits on: wl-preproc's P1
+- **XE-015** Set `lifecycle: active` in `wl.yaml` and in wl-orchestrator's registry together, once build 1 merges; both say `scaffolded` until then, as `main` holds the skeleton alone. — 2026-12-07, [the final review's Minor 7](superpowers/plans/2026-12-06-wl-xeval.md#task-14-sample-report-trees-for-wlworks-and-the-build-closed) — waits on: the PI's merge of build 1
+- **XE-016** The stage bar cannot see a person's hold or decline, a run that does not go on from the last, a trial at a chosen target position or the "first answers" setting, each of which starts or narrows the rig's window (`staircase` docstring); have wl-xcon write what the trial line needs, or the bar's numbers, so `percent_correct_stage_bar` reads them. — 2026-12-07, [the plan's Task 9](superpowers/plans/2026-12-06-wl-xeval.md#task-9-block-staircase) — waits on: wl-xcon

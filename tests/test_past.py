@@ -70,6 +70,8 @@ def test_values_are_the_metric_of_the_same_block_version_oldest_first():
     assert past.values(METRIC, 3, end) == [("v3", 0.9)]
     assert past.values(METRIC, 2, DAY + dt.timedelta(days=2)) == [("a", 0.5)]
     assert past.values("test_eye.percent_correct", 2, end) == []
+    # An undated session has no earlier session (the final review's Minor 3), never every dated one.
+    assert past.values(METRIC, 2, None) == []
 
 
 # ---------------------------------------------------------------------------

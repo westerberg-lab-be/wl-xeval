@@ -308,13 +308,19 @@ def test_sessions_dated_after_this_one_are_left_out_and_counted():
     assert "1 session dated after this one is left out: a history is as of its session" in result.notes
 
 
-def test_an_undated_session_is_counted_and_not_placed():
+def test_an_undated_session_is_shown_alone_and_not_placed():
+    """An undated session is before nothing and after nothing (the final review's Minor 3): no
+    earlier session, nor a later one, is shown with it, as the runner's flags compare it with none."""
     view = sim.synthetic_session([SimTrial("correct")])
     view = dataclasses.replace(view, identity=dataclasses.replace(view.identity, session_datetime=None))
-    result = _history([_past_session("a", START, numbers=[_correct(0.5)])], task=view.for_task("sim_task"))
-    assert result.metrics == {"n_sessions": 2, "days_on_task": None, "first_session": START.timestamp()}
+    sessions = [_past_session("a", START, numbers=[_correct(0.5)]),
+                _past_session("later", NOW + dt.timedelta(days=60), numbers=[_correct(0.9)])]
+    result = _history(sessions, task=view.for_task("sim_task"))
+    assert result.metrics == {"n_sessions": 1, "days_on_task": None, "first_session": None}
+    assert [row["identifier"] for row in result.tables["series"].rows()] == [view.identity.identifier]
     assert result.tables["series"].rows()[-1]["session_datetime"] is None
-    assert "this session has no date, so it is counted but not placed in time" in result.notes
+    assert ("this session has no date, so no earlier session is shown with it, and it is not placed in time"
+            in result.notes)
     assert polish_problems(result.figures[0].figure) == []
 
 
@@ -695,3 +701,61 @@ def test_change_labels_climb_where_a_later_line_would_cross_an_earlier_label():
     assert [(text.get_text(), text.xy[1], text.get_ha()) for text in strip.texts] == [
         ("Stage", 2.5, "left"), ("Config", 1.5, "left"), ("Analysis version", 0.5, "left"), ("Config", 0.5, "right")]
     assert polish_problems(fig) == []
+
+
+def _texts(figure) -> list[str]:
+    return [text.get_text() for text in figure.findobj(Text) if text.get_text()]
+
+
+def test_a_stage_is_drawn_by_its_name():
+    """The final review's Minor 6: the stage reached ticks by the stages' names, not their index."""
+    sessions = [_past_session(f"s{day}", START + dt.timedelta(days=day), numbers=[_staircase(day % 3)])
+                for day in range(3)]
+    result = _history(sessions, this=[_staircase(1)], series=("staircase.stage_reached",))
+    (ax,) = [ax for ax in result.figures[0].figure.get_axes() if ax.get_title(loc="left") == "Stage reached"]
+    assert [tick.get_text() for tick in ax.get_yticklabels()] == ["Alone", "Fade-in", "Crowd"]
+    assert ax.get_ylim() == (-0.5, 2.5)
+    assert polish_problems(result.figures[0].figure) == []
+
+
+def _settled(value, *, units=None, stepped=("Fade-in",), setting="distractor_luminance") -> BlockNumbers:
+    settings = {"stages": ["Alone", "Fade-in", "Crowd"], "variables": {"Fade-in": setting}}
+    if units is not None:
+        settings["units"] = units
+    per_stage = [{"block_type": stage, "last_value": 0.5 if stage in stepped else None}
+                 for stage in ("Alone", "Fade-in", "Crowd")]
+    return _numbers_of("staircase", settings=settings, tables={"per_stage": per_stage}, settled_value=value,
+                       units={"settled_value": "setting's unit"})
+
+
+def test_a_value_in_its_settings_unit_names_the_setting_and_its_unit():
+    """The final review's Minor 6: never the catalogue's placeholder "(setting's unit)"; the
+    setting the last staircased stage steps, and its unit as the staircase declares it."""
+    units = {"distractor_luminance": "cd/m2"}
+    sessions = [_past_session("a", START, numbers=[_settled(0.4, units=units)])]
+    result = _history(sessions, this=[_settled(0.6, units=units)], series=("staircase.settled_value",))
+    texts = _texts(result.figures[0].figure)
+    assert "Settled value, distractor luminance (cd/m2)" in texts
+    assert not any("setting's unit" in text for text in texts)
+    assert polish_problems(result.figures[0].figure) == []
+    # A unit the setting's name already says is not said again (the pop-out's distractor fraction).
+    fraction = _history([], this=[_settled(0.6, units={"distractor_fraction": "fraction"},
+                                           setting="distractor_fraction")], series=("staircase.settled_value",))
+    assert "Settled value, distractor fraction" in _texts(fraction.figures[0].figure)
+    # With no unit declared, the setting alone.
+    bare = _history([], this=[_settled(0.6)], series=("staircase.settled_value",))
+    assert "Settled value, distractor luminance" in _texts(bare.figures[0].figure)
+    # With no staircased stage this session, the one setting the staircase names.
+    none = _history([], this=[_settled(None, stepped=())], series=("staircase.settled_value",))
+    titles = _texts(none.figures[0].figure)
+    assert "Settled value, distractor luminance" in titles
+    assert not any("setting's unit" in text for text in titles)
+
+
+def test_a_series_with_no_value_is_a_short_band():
+    """The final review's Minor 6: a series with no value is a band saying so, not a full panel."""
+    result = _history([_past_session("a", START, numbers=[_correct(0.5)])], this=[_correct(0.75)],
+                      series=("behavior_summary.percent_correct", "reaction_times.median_rt_s"))
+    full, empty = result.figures[0].figure.get_axes()
+    assert empty.get_position().height < 0.5 * full.get_position().height
+    assert polish_problems(result.figures[0].figure) == []

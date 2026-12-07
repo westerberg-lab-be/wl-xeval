@@ -317,7 +317,9 @@ def _path(staircased: list[_Stage], settings: BaseModel) -> Figure:
 
     if not staircased:
         fig = new_figure(5.6, 2.2)
-        no_data(fig.add_subplot(), "no stepped trials")
+        ax = fig.add_subplot()
+        ax.set_title("Staircase path, by stage")
+        no_data(ax, "no stepped trials")
         return Figure(name="path", title="Staircase path, by stage", figure=fig,
                       alt="No stepped trials with a value in a staircased stage, so no staircase path.")
     longest = max(len(label(stage.variable)) for stage in staircased)

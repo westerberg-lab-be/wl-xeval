@@ -324,7 +324,7 @@ def test_pupil_change_is_epoch_minus_baseline():
     assert rows[1]["median_pupil"] == pytest.approx(6.5) and rows[1]["median_change"] == pytest.approx(1.5)
     # The medians, not the means: the last trial's baseline and change are far above the rest.
     assert rows[0]["median_pupil"] == pytest.approx(5.0)
-    assert "the pupil is in arbitrary (synthetic), the file's unit" in result.notes
+    assert "the pupil is in synthetic arbitrary units, the file's unit" in result.notes
 
 
 def test_the_change_is_in_the_first_epoch_that_is_not_the_baseline():
@@ -713,12 +713,12 @@ def test_the_pupil_time_course_is_a_mean_and_band_a_group_aligned_to_the_first_e
     # Correct: each trial's change from its baseline, 0 before the go and 1 after it.
     assert y[x < 0] == pytest.approx(0.0) and y[x > 0] == pytest.approx(1.0)
     assert ax.get_xlabel() == "Time from code 4139 (ms)\nline: the mean; band: its 95% interval"
-    assert ax.get_ylabel() == "Pupil change from fixation\n(arbitrary (synthetic))"
+    assert ax.get_ylabel() == "Pupil change from fixation\n(synthetic arbitrary units)"
     assert [text.get_text() for text in ax.get_legend().get_texts()] == ["Abort (n = 2)", "Correct (n = 3)"]
     assert ax.get_title() == "Pupil over time, by outcome"
     raw = _run(task, epochs=TWO, by=("outcome",))
     (ax,) = raw.figures[2].figure.get_axes()
-    assert ax.get_ylabel() == "Pupil (arbitrary (synthetic))"
+    assert ax.get_ylabel() == "Pupil (synthetic arbitrary units)"
     lines = [line for line in ax.lines if len(line.get_xdata()) > 2]
     assert lines[1].get_ydata()[0] == pytest.approx(3.0)
     assert "band: the mean's 95% interval (1.96 standard errors)" in raw.figures[2].alt
@@ -773,3 +773,21 @@ def test_more_groups_than_colors_differ_by_their_dashes():
     lines = [line for line in ax.lines if len(line.get_xdata()) > 2]
     looks = {(mcolors.to_hex(line.get_color()), line.get_linestyle()) for line in lines}
     assert len(lines) == len(looks) == 8
+
+
+def test_a_flat_pupil_draws_a_flat_line_at_zero():
+    """A pupil that holds still through each trial changes by nothing from its baseline: the time
+    course is drawn at exactly 0, not at float noise (the sample trees once drew 1e−16)."""
+    trials = [SimTrial("correct", fluid_ml=0.1) for _ in range(6)]
+    view = sim.synthetic_session(trials)
+    view = sim.with_synthetic_eye(view, [EyeTruth(k, 0.2, (8.0, 0.0), (), 1.0 + 0.1 * ((5 * k) % 7) / 7)
+                                         for k in range(1, 7)])
+    settings = {"epochs": {"fixation": {"align_code": GO_CODE, "start_s": -0.4, "stop_s": 0.0},
+                           "after_go": {"align_code": GO_CODE, "start_s": 0.0, "stop_s": 0.6}},
+                "pupil_baseline": "fixation"}
+    result = EyeDynamics().run(view.for_task("sim_task"), EyeDynamics.Settings(**settings), Past.empty())
+    (course,) = [figure for figure in result.figures if figure.name == "pupil_time_course"]
+    (ax,) = course.figure.get_axes()
+    (line,) = [line for line in ax.lines if not line.get_label().startswith("_")]
+    assert set(np.asarray(line.get_ydata(), dtype=float).tolist()) == {0.0}
+    assert polish_problems(course.figure) == []

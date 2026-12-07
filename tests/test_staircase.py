@@ -520,7 +520,8 @@ def test_the_path_is_one_panel_a_staircased_stage_correct_in_magenta():
 def test_with_no_staircase_the_path_says_so():
     figure = _run(_slice(sim.synthetic_session(_stages("Alone")))).figures[0]
     (ax,) = figure.figure.get_axes()
-    assert shown_text(figure.figure) == ["no stepped trials"]
+    assert sorted(shown_text(figure.figure)) == ["Staircase path, by stage", "no stepped trials"]
+    assert ax.get_title() == "Staircase path, by stage"
     assert "No stepped trials" in figure.alt
 
 

@@ -16,7 +16,7 @@ the animal's recent sessions, for wl.works to show. wl.works is the control plan
 wl-preproc never starts work itself (design, call 2). It is the analysis repository Plan 18 calls `wl-bhveval` (W6).
 
 **Contract material.** The report's JSON Schemas are in `docs/schemas/*.json` (written at the plan's T4, kept current
-by CI), each file's byte bound stated there as `x-max-bytes`; sample report trees will be in `docs/fixtures/reports/`
+by CI), each file's byte bound stated there as `x-max-bytes`; sample report trees are in `docs/fixtures/reports/`
 (T14). wl.works' own three asks of wl-xeval (its design for wl-xeval's reports §10, approved by the PI 2026-12-06:
 one task's folder replaced alone, each metric's unit in `numbers.json`, stated bounds) were built at T4; the plan's
 "The report tree" records them.

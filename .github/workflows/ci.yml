@@ -9,8 +9,8 @@ name: ci
 # `<repo>/<name>`, where `tests/conftest.py` looks after `../<name>`. All three are public, so the
 # default `GITHUB_TOKEN` reads them with no `token:`.
 #
-# **wl-xpreproc (wl-preproc until 2026-12-06) at the commit `wl.yaml` pins**, and wl-xtasks and wl-xcon at `main`. Moving the pin
-# means changing it in `wl.yaml` and here, in one commit.
+# **wl-xpreproc (wl-preproc until 2026-12-06) at the commit `wl.yaml` pins**, and wl-xtasks and
+# wl-xcon at `main`. Moving the pin means changing it in `wl.yaml` and here, in one commit.
 #
 # **wl-sync too.** wl-xpreproc's readers import `wl_sync` at module level, and these jobs install
 # none of wl-xpreproc's own dependencies (its pipeline stack). So wl-sync alone is installed, at the

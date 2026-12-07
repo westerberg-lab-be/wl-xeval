@@ -1,0 +1,51 @@
+# A test declaration for wl-xeval's sample report trees (`tools/sample_reports.py`), over the
+# samples' six synthetic sessions and their demo (task `sim_task`, animal `sim`). It is no task's
+# real declaration: it is made so the history shows one flag and one flag note, and the sixth
+# session, with synthetic eye events, shows the eye blocks drawn on trials of a realistic length.
+# The bars are the builder's, chosen for that, and say nothing about an animal.
+format = 1
+task = "sim_task"
+title = "Synthetic sessions: a history with a flag"
+designed_by = ["builder"]
+
+[flags]
+window = 10
+threshold = 3.0
+min_sessions = 5
+# percent correct falls in the sixth session (a flag); every session has the same number of
+# trials (a flat history: a note).
+watch = ["behavior_summary.percent_correct", "session_stats.total_trials"]
+
+[[blocks]]
+name = "behavior_summary"
+[blocks.settings]
+last_n = 20
+
+[[blocks]]
+name = "session_stats"
+
+# Only the sixth session has (synthetic) eye events: in the others these two are skipped.
+[[blocks]]
+name = "reaction_times"
+[blocks.settings]
+go_code = 4139          # wl-xeval's synthetic sessions' go (`sim.GO_CODE`)
+rig_onset_code = 4098   # and the rig's saccade onset (`sim.ONSET_CODE`)
+
+[[blocks]]
+name = "eye_dynamics"
+[blocks.settings]
+epochs = { fixation = { align_code = 4139, start_s = -0.4, stop_s = 0.0 }, after_go = { align_code = 4139, start_s = 0.0, stop_s = 0.6 } }
+# No pupil baseline: a synthetic pupil holds still through each trial, so its change from any
+# baseline is 0 throughout; its level, which differs trial by trial, is drawn instead.
+
+[[blocks]]
+name = "history"
+[blocks.settings]
+series = ["behavior_summary.percent_correct", "session_stats.total_trials"]
+
+[[expectations]]
+id = "stage_bar"
+metric = "behavior_summary.percent_correct_last_n"
+at_least = 0.7
+min_n = 20
+basis = "engineering: a sample's bar, met by the first five sessions and not by the sixth"

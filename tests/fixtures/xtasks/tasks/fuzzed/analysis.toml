@@ -1,0 +1,62 @@
+# A test declaration for wl-xeval's sample report trees (`tools/sample_reports.py`), over one of
+# wl-xcon's fuzzed sessions (`tests/fixtures/sessions/fuzz/c3fuzzblfo8er8`, task `fuzzed`). It is
+# no task's real declaration: it is made so the sample shows each way a block and an expectation
+# can end. The bars are the builder's, chosen for that, and say nothing about an animal.
+format = 1
+task = "fuzzed"
+title = "Fuzzed session: a sample of every status"
+designed_by = ["builder"]
+
+[flags]
+window = 10
+threshold = 3.0
+min_sessions = 5
+watch = ["behavior_summary.percent_correct"]   # no earlier session: a flag note, not a flag
+
+[[blocks]]
+name = "behavior_summary"
+[blocks.settings]
+by = ["block_type"]
+
+[[blocks]]
+name = "outcome_grid"
+when = "online"           # wl-xonline's, live: reported skipped here
+[blocks.settings]
+by = ["block_type"]
+
+[[blocks]]
+name = "reaction_times"   # needs eye events, which a rig record has none of: skipped
+[blocks.settings]
+go_code = 4139
+
+[[blocks]]
+name = "session_stats"
+
+[[blocks]]
+name = "sample_fails"     # the samples' own block, made to fail in its run: failed
+
+[[expectations]]
+id = "answers_right"
+metric = "behavior_summary.percent_correct"
+at_least = 0.5
+min_n = 20
+basis = "engineering: a sample's bar, set to be met"
+
+[[expectations]]
+id = "long_enough"
+metric = "session_stats.total_trials"
+at_least = 200
+basis = "engineering: a sample's bar, set not to be met"
+
+[[expectations]]
+id = "quick_enough"
+metric = "reaction_times.median_rt_s"
+at_most = 0.4
+basis = "[@fischer1983saccadic]"
+note = "Not evaluable here: the block is skipped, for this record has no eye data."
+
+[[expectations]]
+id = "the_failed_block"
+metric = "sample_fails.value"
+at_least = 0.0
+basis = "engineering: a sample's bar on a block that fails"

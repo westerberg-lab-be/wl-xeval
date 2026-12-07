@@ -546,6 +546,16 @@ def test_the_boxes_are_the_table_s_percentiles():
     assert bottom > top, "the first group is drawn at the top"
 
 
+def test_a_long_group_label_with_no_reaction_time_does_not_widen_the_boxes():
+    """A group whose label is long (a structured setting, written out) and holds no reaction time
+    draws no box, so it does not widen the figure: the sample trees' pop-out once drew a no-data
+    figure 25 inches wide."""
+    trials = [SimTrial("correct", block_type="x" * 400)]
+    figure = _run(_session(trials, [EyeTruth(1, None, (0.0, 0.0), (), 1.0)]), by=("block_type",)).figures[1]
+    assert tuple(figure.figure.get_size_inches()) == (pytest.approx(4.8), pytest.approx(1.82))
+    assert polish_problems(figure.figure) == []
+
+
 def test_the_scatter_marks_disagreements_in_magenta_beside_the_identity_line():
     trials = [SimTrial("correct", rig_rt_s=0.20), SimTrial("correct"), SimTrial("correct", rig_rt_s=0.20),
               SimTrial("correct", rig_rt_s=0.30), SimTrial("correct", rig_rt_s=0.30)]

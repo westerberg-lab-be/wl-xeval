@@ -115,6 +115,20 @@ LABELS: dict[str, str] = {
     "percent_correct_last_n": "Fraction correct, last n",
     "percent_correct_stepped": "Fraction correct, stepped trials",
     "percent_correct_reject": "Fraction correctly rejected",
+    # A metric named with its unit is shown by its words; the history's panels add the unit from
+    # the numbers' `units`, as each metric carries it.
+    "median_rt_s": "Median reaction time",
+    "n_rt": "Trials with a reaction time",
+    "slope_s_per_item": "Reaction-time slope",
+    "microsaccade_rate_hz": "Microsaccade rate",
+    "microsaccade_amplitude_deg": "Microsaccade size",
+    "blink_rate_hz": "Blink rate",
+    "run_time_s": "Run time",
+    "span_s": "Span",
+    "fluid_commanded_ml": "Fluid commanded",
+    "fluid_trials_ml": "Fluid commanded on trials",
+    "fluid_manual_ml": "Fluid commanded by hand",
+    "trials_per_min": "Trial rate",
 }
 #: A trial column holding a setting that varied: `setting_<name>`, shown by its setting's name.
 SETTING_PREFIX = session.SETTING_PREFIX
@@ -162,6 +176,10 @@ _RC = {key: value for key, value in matplotlib.rcParamsDefault.items() if not ke
     "font.serif": _usable_fonts(font_manager.fontManager.ttflist),
     "mathtext.fontset": "dejavuserif",
     "font.size": 7.0,
+    # Each tick written in full, never as an offset beside the axis ("+3e3"): a reader should not
+    # have to add. A multiplier ("1e−16") is still written for numbers too small or large to write,
+    # and `polish_problems` refuses it.
+    "axes.formatter.useoffset": False,
     "text.color": INK,
     "text.usetex": False,
     "figure.facecolor": PAPER,
@@ -497,9 +515,9 @@ def _empty_above(fig: Figure, placed, height: float) -> float | None:
 
 def polish_problems(fig: Figure) -> list[str]:
     """What keeps `fig` from being shown: text drawn over other text, text that runs off the
-    canvas or is cut by its axes, an axes showing no data that does not say so (`no_data`), a date
-    axis writing an offset beside its dates, and more than `EMPTY_ABOVE_MAX` of the figure's height
-    standing empty above its axes.
+    canvas or is cut by its axes, an axes showing no data that does not say so (`no_data`), an axis
+    writing an offset or a multiplier beside its ticks (a date axis, beside its dates), and more
+    than `EMPTY_ABOVE_MAX` of the figure's height standing empty above its axes.
 
     The figure is settled (`settle`), so what is measured is what `render_png` writes, then drawn,
     and every text artist actually drawn (titles, labels, tick labels, legend entries, notes) is
@@ -522,9 +540,14 @@ def polish_problems(fig: Figure) -> list[str]:
     for index, ax in enumerate(fig.get_axes()):
         for axis in (ax.xaxis, ax.yaxis):
             offset = axis.get_offset_text()
-            if _date_axis(axis) and offset.get_visible() and offset.get_text().strip():
+            if not (axis.get_visible() and offset.get_visible() and offset.get_text().strip()):
+                continue
+            if _date_axis(axis):
                 problems.append(f"{_name(ax, index)} writes {offset.get_text()!r} beside its dates: label each date "
                                 "in full (day_axis)")
+            else:
+                problems.append(f"{_name(ax, index)} writes {offset.get_text()!r} beside its ticks: write each tick "
+                                "in full, in a unit that needs no multiplier")
     empty = _empty_above(fig, placed, height)
     if empty is not None and empty > EMPTY_ABOVE_MAX:
         problems.append(f"{empty:.0%} of the figure's height stands empty above its axes (at most "

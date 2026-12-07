@@ -438,6 +438,19 @@ def test_a_date_axis_writing_an_offset_is_not_polished():
     assert polish_problems(_dated(concise=False)) == []
 
 
+def test_an_axis_writing_an_offset_or_a_multiplier_is_not_polished():
+    """A number axis that writes "1e−16" or "+3e3" beside its ticks asks the reader to do sums: the
+    sample trees' flat pupil once drew float noise under "1e−16". The lab's figures write each tick
+    in full (no offset), so only a multiplier for numbers too small or large to write is left."""
+    fig, ax = _axes(5.0, 2.6)
+    ax.plot([0.0, 1.0], [1e-16, 2e-16])
+    assert any("beside its ticks" in problem for problem in polish_problems(fig))
+    fig, ax = _axes(5.0, 2.6)
+    ax.plot([0.0, 1.0], [3000.1, 3000.2])
+    assert polish_problems(fig) == []
+    assert [tick.get_text() for tick in ax.get_yticklabels()][:1] != [""]
+
+
 def _strip(rotation: float):
     """A panel under a strip of change labels as tall as the labels upright, as the history figure
     drew it before T12's fix."""
@@ -464,3 +477,17 @@ def test_a_figure_standing_empty_above_its_axes_is_not_polished():
     ax.set_title("A title above the axes")
     ax.plot([0, 1], [0, 1])
     assert polish_problems(fig) == []
+
+
+def test_no_metric_is_labeled_with_its_name_s_unit_or_abbreviation():
+    """A metric named with its unit (`median_rt_s`) is shown by its words alone: the history's
+    panels add the unit from the numbers, and "Median rt s" is a name as written, which a figure
+    never shows (the coordinator's ruling of 2026-12-06)."""
+    from wl_xeval import blocks
+
+    written = {"s", "hz", "deg", "ml", "ms", "rt", "min"}
+    shown = {f"{block.name}.{metric}": figures.label(metric) for block in blocks.BLOCKS.values()
+             for metric in block.metrics}
+    assert len(shown) > 40
+    assert {key: text for key, text in shown.items() if written & set(text.lower().replace(",", "").split())} == {}
+    assert figures.label("median_rt_s") == "Median reaction time"

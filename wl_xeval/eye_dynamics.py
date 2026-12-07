@@ -602,7 +602,9 @@ def _course(pupil: Mapping, align: np.ndarray, low: float, high: float, rows: np
             n = np.bincount(bins[keep], minlength=n_bins)
             per_eye.append(np.where(n > 0, total / np.maximum(n, 1), np.nan))
         out[place] = _mean_of_eyes(per_eye, n_bins)
-    return out
+    # To 9 decimals, as `reaction_times` rounds: a pupil that held still changes by 0, not by the
+    # float noise of a mean less a mean, which a figure would draw under a "1e−16" multiplier.
+    return np.round(out, 9)
 
 
 def _course_figure(task: TaskSlice, settings: BaseModel, groups: list[tuple[tuple, Table]], kept: tuple[str, ...],

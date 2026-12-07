@@ -8,8 +8,11 @@ The plan's "The run". `run` analyzes every task the file records, or only `task`
 2. Each block the declaration uses runs through `run_block` (wl-xonline's ask XE5), the one place a
    block's failure is isolated: unmet `needs` and `Skip` give `skipped` with the reason, any other
    exception `failed` with its type and message, the traceback in the block's numbers' notes, and
-   the other blocks still run. A block declared `when = "online"` is wl-xonline's and is reported
-   `skipped` here; `offline` and `both` run (XE1).
+   the other blocks still run. The traceback names each file from its package (`_where`), never by
+   a host's folders, and draws no carets, so a failure reads the same on every host and Python and
+   a report carries no one's home folder (the sample trees are committed to this public
+   repository). A block declared `when = "online"` is wl-xonline's and is reported `skipped` here;
+   `offline` and `both` run (XE1).
 3. Figures are rendered to PNG (`figures.render_png`, imported when a figure is first drawn, so a
    command that draws nothing never loads matplotlib).
    A file over its bound (`report.BOUNDS`) fails its block, saying which bound, and is not written.
@@ -39,6 +42,7 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 import hashlib
+import sys
 import traceback
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
@@ -76,6 +80,47 @@ NEED_REASONS: Mapping[str, str] = {
 #: bounds; what is cut is said.
 TRACEBACK_CHARS = 20_000
 REASON_CHARS = 2_000
+
+
+#: The folder holding this package, from which a traceback names this package's files.
+_PACKAGE_ROOT = Path(__file__).resolve().parents[1]
+_CAUSE = "\nThe above exception was the direct cause of the following exception:\n\n"
+_CONTEXT = "\nDuring handling of the above exception, another exception occurred:\n\n"
+
+
+def _where(filename: str) -> str:
+    """A traceback's file, named from the nearest folder that imports it: this package's from the
+    folder holding it, any other from the `sys.path` entry giving the shortest name, else by its
+    name alone. A name that is no path (`<string>`) is kept."""
+    path = Path(filename)
+    if not path.is_absolute():
+        return filename
+    names = []
+    for root in (_PACKAGE_ROOT, *(Path(entry).resolve() for entry in sys.path if entry)):
+        if path.is_relative_to(root):
+            names.append(path.relative_to(root))
+    return min(names, key=lambda name: len(name.parts)).as_posix() if names else path.name
+
+
+def _traceback(error: BaseException) -> str:
+    """`error`'s traceback with its chain, as Python prints it but each file named by `_where`
+    and no caret lines under a frame's source (Python 3.11 and 3.13 draw them differently)."""
+    def lines(item: traceback.TracebackException) -> list[str]:
+        if item.__cause__ is not None:
+            head = [*lines(item.__cause__), _CAUSE]
+        elif item.__context__ is not None and not item.__suppress_context__:
+            head = [*lines(item.__context__), _CONTEXT]
+        else:
+            head = []
+        frames = []
+        for frame in item.stack:
+            frames.append(f'  File "{_where(frame.filename)}", line {frame.lineno}, in {frame.name}\n')
+            if frame.line:
+                frames.append(f"    {frame.line.strip()}\n")
+        top = ["Traceback (most recent call last):\n"] if frames else []
+        return [*head, *top, *frames, *item.format_exception_only()]
+
+    return "".join(lines(traceback.TracebackException.from_exception(error)))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -133,7 +178,7 @@ def run_block(block: type[Block], task: TaskSlice, settings: Mapping, past: Past
     except Skip as skip:
         return entry("skipped", _clip(str(skip) or "the block skipped without a reason", REASON_CHARS)), None, ()
     except Exception as error:
-        notes = [_clip(traceback.format_exc(), TRACEBACK_CHARS, keep_end=True)]
+        notes = [_clip(_traceback(error), TRACEBACK_CHARS, keep_end=True)]
         return (entry("failed", _clip(f"{type(error).__name__}: {error}", REASON_CHARS), numbers=True),
                 _failed_numbers(block, written, notes), ())
     problems = result_problems(block, result)

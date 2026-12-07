@@ -183,7 +183,7 @@ def with_synthetic_eye(view: SessionView, truth: Sequence[EyeTruth], *, detector
     previous = view.eye.detections if view.eye is not None else {}
     eye = EyeView(detections={**previous, (detector, trace): Table.from_rows(rows, columns=DETECTION_COLUMNS)},
                   pupil={eye: (pupil_times.copy(), pupil_values.copy()) for eye in ("left", "right")},
-                  pupil_unit="arbitrary (synthetic)",
+                  pupil_unit="synthetic arbitrary units",
                   validity={eye: Table.from_rows([], columns=VALIDITY_COLUMNS) for eye in ("left", "right")})
     synthetic = view.identity.synthetic + (() if "eye" in view.identity.synthetic else ("eye",))
     return dataclasses.replace(view, identity=dataclasses.replace(view.identity, synthetic=synthetic), eye=eye)

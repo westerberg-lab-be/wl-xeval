@@ -19,8 +19,10 @@ summary: >-
 
 status:
   phase: >-
-    Scaffolded: the package imports and holds nothing else yet. This block is
-    kept short on purpose; where the build is lives in docs/CHECKPOINT.md.
+    Build 1 done on its branch, unmerged: the behavior blocks are built and
+    run only on rig-record sessions until wl-xpreproc publishes its NWB
+    reader (P1); the neural blocks are gated. This block is kept short on
+    purpose; where the build is lives in docs/CHECKPOINT.md.
   next: >-
     See docs/CHECKPOINT.md and docs/backlog.md; this file does not track them.
   describes: HEAD
@@ -81,8 +83,7 @@ consumes:
       analyzed in production.
 
 # Each `publishes` entry is added with the task that creates its file: wl-check fails an entry
-# whose `at` is not in this repository (C009). T14 adds the sample report trees,
-#   analysis-report-samples test-fixture  docs/fixtures/reports
+# whose `at` is not in this repository (C009).
 publishes:
   - name: analysis-report-tree
     kind: json-schema
@@ -98,7 +99,7 @@ publishes:
       stated in its schema as x-max-bytes; a file over its bound is refused
       whole, never cut. Exported from the pydantic models by `wlxe schemas
       export`, kept current by a CI diff. Provisional until wl.works' 18a-2
-      reads it and T14's sample trees exist.
+      reads it.
 
   - name: analysis-declaration
     kind: json-schema
@@ -120,3 +121,16 @@ publishes:
       settings' JSON Schema, and each metric's unit, description, whether it
       may be flagged, and the metric holding its count. Empty until the first
       block (the plan's T7).
+
+  - name: analysis-report-samples
+    kind: test-fixture
+    at: docs/fixtures/reports
+    stability: provisional
+    what: >-
+      Sample report trees, as wl-xeval writes them, for wl.works to build its
+      readers against: the pop-out on two of wl-xcon's reference sessions and
+      a fuzzed session read as rig records, six synthetic sessions of one
+      animal whose sixth is flagged, and a demo. Between them every status a
+      block, an expectation and a flag can end in. Written by
+      tools/sample_reports.py, never by hand, and held to it by
+      tests/test_samples.py; the eye events are synthetic and say so.

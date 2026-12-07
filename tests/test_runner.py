@@ -114,6 +114,70 @@ def test_a_failing_block_fails_alone(tmp_path):
     assert _manifest(folder).tasks[0].status == "analyzed"
 
 
+def test_a_failed_blocks_traceback_names_no_host_folder(tmp_path):
+    """A traceback names each file from its package, with no host's folders, and no caret lines
+    (Python 3.11 and 3.13 draw them differently), so one failure reads the same on every host and
+    a committed sample report carries no one's home folder."""
+    _, numbers, _ = runner.run_block(Crasher, _view().for_task("sim_task"), {}, Past.empty())
+    (trace,) = numbers.notes
+    root = str(Path(runner.__file__).resolve().parents[1])
+    assert root not in trace and "/Users/" not in trace and "/home/" not in trace
+    files = [line for line in trace.splitlines() if line.startswith('  File "')]
+    assert files and all(not line.startswith('  File "/') for line in files)
+    assert any(line.startswith('  File "wl_xeval/runner.py", line ') and line.endswith(", in run_block")
+               for line in files)
+    assert not any(set(line.strip()) <= set("^~") for line in trace.splitlines() if line.strip())
+    assert trace.startswith("Traceback (most recent call last):\n")
+    assert "    raise" in trace or "1 / 0" in trace
+    assert trace.endswith("ZeroDivisionError: division by zero\n")
+
+
+def test_a_traceback_keeps_its_chain():
+    class Chained(Crasher):
+        def result(self, task, settings, past):
+            try:
+                {}["missing"]
+            except KeyError as error:
+                raise ValueError("while reading") from error
+
+    class Handled(Crasher):
+        def result(self, task, settings, past):
+            try:
+                {}["missing"]
+            except KeyError:
+                raise ValueError("while handling")  # noqa: B904
+
+    class Suppressed(Crasher):
+        def result(self, task, settings, past):
+            try:
+                {}["missing"]
+            except KeyError:
+                raise ValueError("on its own") from None
+
+    view = _view().for_task("sim_task")
+    (trace,) = runner.run_block(Chained, view, {}, Past.empty())[1].notes
+    first, _, second = trace.partition("\nThe above exception was the direct cause of the following exception:\n\n")
+    assert first.endswith("KeyError: 'missing'\n") and second.endswith("ValueError: while reading\n")
+    assert first.startswith("Traceback (most recent call last):\n")
+    assert second.startswith("Traceback (most recent call last):\n")
+    (trace,) = runner.run_block(Handled, view, {}, Past.empty())[1].notes
+    first, _, second = trace.partition("\nDuring handling of the above exception, another exception occurred:\n\n")
+    assert first.endswith("KeyError: 'missing'\n") and second.endswith("ValueError: while handling\n")
+    (trace,) = runner.run_block(Suppressed, view, {}, Past.empty())[1].notes
+    assert "KeyError" not in trace and trace.endswith("ValueError: on its own\n")
+    assert trace.count("Traceback (most recent call last):") == 1
+
+
+def test_where_names_a_file_from_its_package_or_by_its_name(monkeypatch, tmp_path):
+    package = Path(runner.__file__).resolve().parents[1]
+    assert runner._where(str(package / "wl_xeval" / "runner.py")) == "wl_xeval/runner.py"
+    monkeypatch.setattr(runner.sys, "path", [str(tmp_path), str(tmp_path / "deeper")])
+    assert runner._where(str(tmp_path / "deeper" / "pkg" / "mod.py")) == "pkg/mod.py"
+    assert runner._where(str(tmp_path / "pkg" / "mod.py")) == "pkg/mod.py"
+    assert runner._where("/nowhere/known/mod.py") == "mod.py"
+    assert runner._where("<string>") == "<string>"
+
+
 def test_skip_is_reported_with_its_reason(tmp_path):
     declare(tmp_path / "xtasks", "sim_task", "test_skip")
     folder = _run(_view(), tmp_path)

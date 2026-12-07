@@ -388,8 +388,9 @@ def _boxes(group_rows: list[dict], kept: tuple[str, ...]) -> Figure:
 
     labels = [f"{group_label(tuple(row[name] for name in kept))} (n = {row['n']})" for row in group_rows]
     # Wide enough for the labels beside the boxes and the two-line axis label under them, at about
-    # 0.06 inches a 7 pt character.
-    fig = new_figure(max(4.8, 3.6 + 0.06 * max(map(len, labels), default=0)), 1.5 + 0.32 * max(1, len(group_rows)))
+    # 0.06 inches a 7 pt character; with no box drawn no label is shown, so none widens it.
+    shown = labels if any(row["n"] for row in group_rows) else []
+    fig = new_figure(max(4.8, 3.6 + 0.06 * max(map(len, shown), default=0)), 1.5 + 0.32 * max(1, len(group_rows)))
     ax = fig.add_subplot()
     ax.set_title(f"Reaction times, {_by_title(kept)}")
     boxed = [(position, row) for position, row in enumerate(group_rows) if row["n"]]

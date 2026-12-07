@@ -35,6 +35,15 @@ session whose id names no day is placed on its UTC date, and a note says so.
 **Demos are left out** of the earlier sessions unless `include_demo` (the plan's Review Focus 2).
 This session is always shown, a demo or not, and a note says when it is one.
 
+**A side report's history** (`wlxe run --past-from DIR`, `past.this_session.side`) is the live
+tree's past, read from DIR, then this session **marked partial**: `True` in the `series` table's
+`partial` column (every other row `False`), drawn as an open magenta ring, keyed "This session
+(partial)", and a note naming the runs it covers and those left out. wl-xpreproc writes a side
+report for a request covering only some of a task's runs, which by the PI's ruling (2026-12-07)
+never enters history or flags: `read_past` never reads a side report, so no later history shows it,
+and the note says so. (The builder's call, asked for by wl-xpreproc's P3: what such a history
+shows.)
+
 **What a history reads is not listed among the manifest's inputs**: every earlier report would be,
 and a long history would outgrow the manifest's bound. wl.works re-runs a file's history oldest
 first (its W1), so each history reads the reports before it as they now are.
@@ -124,6 +133,8 @@ class _Row:
     demo: bool
     values: dict[str, float | None]
     state: dict[str, str | None]
+    #: This session, in a side report (`past.this_session.side`): never any later session's past.
+    partial: bool = False
 
 
 class History:
@@ -217,7 +228,7 @@ class History:
                          _place(identity.session_id, identity.session_datetime), identity.demo,
                          {key: _value(this.numbers.get(key.partition(".")[0]), key.partition(".")[2])
                           for key in settings.series},
-                         _this_state(task, this.numbers, this.declaration_version)))
+                         _this_state(task, this.numbers, this.declaration_version), partial=this.side))
 
         for key, count in other_version.items():
             if count:
@@ -234,6 +245,8 @@ class History:
         if all(row.state["stage"] is None and row.state["full_task"] is None for row in rows):
             notes.append(f"no stage or full-task markers: no session here has the {STAIRCASE} block's numbers, which "
                          "read them")
+        if this.side:
+            notes.append(_partial_note(task))
         if identity.demo:
             notes.append("this session is a demo: it is shown here, and left out of later sessions' history unless "
                          "include_demo")
@@ -262,6 +275,15 @@ class History:
                                    "markers": Table.from_rows(markers, columns=("identifier", "session_datetime",
                                                                                 "kind", "from", "to"))},
                            figures=(_figure(rows, settings.series, units, markers, shown),), notes=tuple(notes))
+
+
+def _partial_note(task: TaskSlice) -> str:
+    """What a side report's history says of this session: the runs it covers and those left out."""
+    runs = ", ".join(str(number) for number in task.run_numbers) or "none"
+    left = sorted({item.run_number for item in task.excluded})
+    out = f", runs {', '.join(map(str, left))} left out" if left else ""
+    return (f"this session is partial: a side report of the task's runs {runs}{out}, its past read from the live "
+            "tree; it is shown here, and no later history shows it")
 
 
 def _lab_day(session_id: str | None) -> tuple[dt.date, int] | None:
@@ -400,13 +422,13 @@ def _markers(rows: Sequence[_Row]) -> list[dict[str, Any]]:
 
 
 def _series_table(rows: Sequence[_Row], series: Sequence[str]) -> Table:
-    columns = ("identifier", "session_datetime", "session_date", "demo", *series, *KINDS[:2], "task_hashes", "declaration_version",
-               "full_task")
+    columns = ("identifier", "session_datetime", "session_date", "demo", "partial", *series, *KINDS[:2], "task_hashes",
+               "declaration_version", "full_task")
     out = []
     for row in rows:
         state = row.state
         out.append({"identifier": row.identifier, "session_datetime": _iso(row.when), "session_date": _day_text(row.x),
-                    "demo": bool(row.demo),
+                    "demo": bool(row.demo), "partial": bool(row.partial),
                     **row.values, "stage": state["stage"], "config": state["config"],
                     "task_hashes": state["task_version"], "declaration_version": state["declaration_version"],
                     "full_task": state["full_task"]})
@@ -651,7 +673,11 @@ def _figure(rows: Sequence[_Row], series: Sequence[str], units: Mapping[str, str
         if open_.any():
             ax.scatter(x[open_], values[open_], s=10, facecolors="none", edgecolors=NAVY, linewidths=0.8, zorder=2)
         if not earlier.all():
-            ax.scatter(x[~earlier], values[~earlier], s=22, color=MAGENTA, linewidths=0, zorder=3)
+            if this.partial:
+                ax.scatter(x[~earlier], values[~earlier], s=22, facecolors="none", edgecolors=MAGENTA,
+                           linewidths=1.2, zorder=3)
+            else:
+                ax.scatter(x[~earlier], values[~earlier], s=22, color=MAGENTA, linewidths=0, zorder=3)
         finite = values[np.isfinite(values)]
         stages = (shown or {}).get(key, {}).get("stages")
         if stages and np.all((finite == np.round(finite)) & (finite >= 0) & (finite < len(stages))):
@@ -674,7 +700,11 @@ def _figure(rows: Sequence[_Row], series: Sequence[str], units: Mapping[str, str
         handles.append(Line2D([], [], linestyle="none", marker="o", markersize=3.5, color=NAVY, markeredgewidth=0)
                        if dots else Line2D([], [], color=NAVY, linewidth=0.6))
         names.append("Earlier sessions")
-    if not earlier.all():
+    if not earlier.all() and this.partial:
+        handles.append(Line2D([], [], linestyle="none", marker="o", markersize=4.5, markerfacecolor="none",
+                              markeredgecolor=MAGENTA, markeredgewidth=1.2))
+        names.append("This session (partial)")
+    elif not earlier.all():
         handles.append(Line2D([], [], linestyle="none", marker="o", markersize=4.5, color=MAGENTA, markeredgewidth=0))
         names.append("This session")
     if dots and (earlier & demo).any():
@@ -699,7 +729,8 @@ def _alt(dated: Sequence[_Row], series: Sequence[str], markers: Sequence[dict], 
 
     shown = ", ".join(phrase(key.partition(".")[2]) for key in series)
     first, last = _day_text(min(row.x for row in dated)), _day_text(max(row.x for row in dated))
-    where = "in magenta" if this in dated else "not placed, since it has no date"
+    where = (("as an open magenta ring, partial (a side report of some of its runs)" if this.partial else "in magenta")
+             if this in dated else "not placed, since it has no date")
     text = (f"{shown.capitalize()} in each of the {_plural(len(dated), 'dated session')} on the task from "
             f"{first} to {last} (lab days), one panel a series over the sessions' dates: earlier sessions as "
             f"navy dots joined in order, this session {where}.")

@@ -19,6 +19,17 @@ the tasks just run merged over the rows it held (`merge_manifest`), under a lock
 (`locked`), so two runs of two tasks of one file do not lose each other's row. Without `task`,
 `write_tree` replaces the identifier's whole folder the same way.
 
+**The identifier's lock is a contract with wl-xpreproc** (its P3, the behaviour job): an exclusive
+`flock` on `<root>/<subject>/.<identifier>.lock`, held by a run only while it writes the tree and
+the manifest, and never held when `wlxe` exits, so wl-xpreproc takes it again after `wlxe` exits
+to copy the tree whole. A run takes it in its `--reports` tree alone, never in the `--past-from`
+tree it reads (a reader never takes it: a folder is replaced by renames, and `read_past` reads
+none half-written).
+
+**A side report** (`ReportManifest.side`, written by `wlxe run --past-from DIR`) reads its past
+from the live tree DIR and is written apart from it. `read_past` never reads one as past, and a run
+refuses to merge a side report's manifest with a live one's, either way.
+
 **Strict JSON** (the plan's Review Focus 5): every file is written by `dump`, which turns NaN and
 infinity into null and numpy scalars into Python numbers, then refuses anything else that is not
 plain JSON (`allow_nan=False`).
@@ -138,7 +149,9 @@ class Input(_Model):
     """A file a report was built from. `task` is the task it was read for; None for the file
     analyzed. A declaration and a past report are hashed (`sha256`, hex). The analyzed file is
     recorded by path, size and mtime, the fallback wl.works' Plan 18 section 2.2 names (ask W1);
-    a rig record's folder by the sum of its files' sizes and the latest of their mtimes."""
+    a rig record's folder by the sum of its files' sizes and the latest of their mtimes. A past
+    report's path is relative to the tree the past was read from: the reports root, or for a side
+    report (`ReportManifest.side`) the live tree its `--past-from` named."""
 
     role: Literal["nwb", "rig_record", "declaration", "past_report"]
     task: str | None = None
@@ -194,6 +207,11 @@ class ReportManifest(_Model):
     activation_id: int | None = None
     supersedes_activation_id: int | None = None
     demo: bool
+    side: bool = Field(False, description=(
+        "A side report: written by `wlxe run --past-from DIR` apart from the live tree DIR, whose reports its history "
+        "and flags read (and its past_report inputs' paths are relative to). wl-xpreproc writes one for a request "
+        "covering only some of a task's runs (the PI's ruling, 2026-12-07). A side report is never read as any "
+        "session's past, and is never merged with a live report's manifest."))
     source: Literal["nwb", "rig_record", "sim", "live_stream"]
     synthetic: list[str] = Field(default_factory=list)
     inputs: list[Input] = Field(default_factory=list)

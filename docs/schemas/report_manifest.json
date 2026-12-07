@@ -30,7 +30,7 @@
     },
     "Input": {
       "additionalProperties": false,
-      "description": "A file a report was built from. `task` is the task it was read for; None for the file\nanalyzed. A declaration and a past report are hashed (`sha256`, hex). The analyzed file is\nrecorded by path, size and mtime, the fallback wl.works' Plan 18 section 2.2 names (ask W1);\na rig record's folder by the sum of its files' sizes and the latest of their mtimes.",
+      "description": "A file a report was built from. `task` is the task it was read for; None for the file\nanalyzed. A declaration and a past report are hashed (`sha256`, hex). The analyzed file is\nrecorded by path, size and mtime, the fallback wl.works' Plan 18 section 2.2 names (ask W1);\na rig record's folder by the sum of its files' sizes and the latest of their mtimes. A past\nreport's path is relative to the tree the past was read from: the reports root, or for a side\nreport (`ReportManifest.side`) the live tree its `--past-from` named.",
       "properties": {
         "mtime_utc": {
           "format": "date-time",
@@ -290,6 +290,12 @@
     "session_id": {
       "title": "Session Id",
       "type": "string"
+    },
+    "side": {
+      "default": false,
+      "description": "A side report: written by `wlxe run --past-from DIR` apart from the live tree DIR, whose reports its history and flags read (and its past_report inputs' paths are relative to). wl-xpreproc writes one for a request covering only some of a task's runs (the PI's ruling, 2026-12-07). A side report is never read as any session's past, and is never merged with a live report's manifest.",
+      "title": "Side",
+      "type": "boolean"
     },
     "source": {
       "enum": [

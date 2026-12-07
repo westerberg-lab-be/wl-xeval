@@ -86,6 +86,37 @@ def test_a_run_reads_the_animals_past_from_the_reports_tree(tmp_path, opened, mo
     assert written.flag_notes == ["test_summary.percent_correct: flat history: every past value was 0"]
 
 
+def test_past_from_reads_the_live_tree_and_writes_a_side_report(tmp_path, opened, monkeypatch, capsys):
+    monkeypatch.setattr(blocks, "BLOCKS", REGISTRY)
+    declare(tmp_path / "xtasks", "sim_task", "test_summary",
+            extra='\n[flags]\nmin_sessions = 1\nwatch = ["test_summary.percent_correct"]\n')
+    view, asked = opened
+    earlier = sim.synthetic_session([SimTrial("error")], session_datetime=view.identity.session_datetime.replace(day=1))
+    earlier = dataclasses.replace(earlier, identity=dataclasses.replace(earlier.identity, source="nwb"))
+    (tmp_path / "earlier.nwb").write_bytes(b"nwb")
+    monkeypatch.setattr(preproc, "open_nwb", lambda path: earlier if Path(path).name == "earlier.nwb" else view)
+    assert cli.main(["run", "--nwb", str(tmp_path / "earlier.nwb"), *_arguments(tmp_path)[3:]]) == 0
+    live = sorted(path.relative_to(tmp_path) for path in (tmp_path / "reports").rglob("*"))
+    capsys.readouterr()
+    side = ["run", "--nwb", str(tmp_path / "file.nwb"), "--xtasks", str(tmp_path / "xtasks"), "--reports",
+            str(tmp_path / "side"), "--past-from", str(tmp_path / "reports"), "--runs", "1,3"]
+    assert cli.main(side) == 0
+    folder = tmp_path / "side" / "sim" / view.identity.identifier
+    assert capsys.readouterr().out.strip() == str(folder)
+    assert asked[-1] == [1, 3]
+    assert report.ReportManifest.model_validate_json((folder / "manifest.json").read_bytes()).side is True
+    written = report.TaskReport.model_validate_json((folder / "sim_task" / "report.json").read_bytes())
+    assert written.flag_notes == [runner.SIDE_NOTE, "test_summary.percent_correct: flat history: every past value was 0"]
+    assert sorted(path.relative_to(tmp_path) for path in (tmp_path / "reports").rglob("*")) == live
+    # A live tree that does not exist, or the side tree itself, writes nothing: exit 1.
+    for past_from in (tmp_path / "nowhere", tmp_path / "side"):
+        assert cli.main([*side[:-3], str(past_from)]) == 1
+        assert "nothing could be written" in capsys.readouterr().err
+    assert not (tmp_path / "nowhere").exists()
+    # `rerun` takes no --past-from.
+    assert cli.main(["rerun", "--nwb", str(tmp_path / "file.nwb"), *side[3:-2]]) == 2
+
+
 def test_a_run_that_cannot_write_exits_1(tmp_path, opened, monkeypatch, capsys):
     monkeypatch.setattr(blocks, "BLOCKS", REGISTRY)
     declare(tmp_path / "xtasks", "sim_task", "test_summary")
@@ -213,7 +244,8 @@ def test_rerun_runs_an_undated_file_last(tmp_path, three, monkeypatch):
 @pytest.mark.parametrize("argv", [[], ["run"], ["run", "--nwb", "x"], ["frobnicate"], ["schemas"], ["rerun"],
                                   ["rerun", "--nwb", "--xtasks", "y", "--reports", "z"],
                                   ["run", "--nwb", "x", "--xtasks", "y", "--reports", "z", "--runs", "a,b"],
-                                  ["run", "--nwb", "x", "--xtasks", "y", "--reports", "z", "--runs", "0,1"]])
+                                  ["run", "--nwb", "x", "--xtasks", "y", "--reports", "z", "--runs", "0,1"],
+                                  ["run", "--nwb", "x", "--xtasks", "y", "--reports", "z", "--past-from"]])
 def test_usage_errors_exit_2(argv, capsys):
     assert cli.main(argv) == 2
     assert "usage: wlxe" in capsys.readouterr().err

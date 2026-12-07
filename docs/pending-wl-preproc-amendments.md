@@ -79,7 +79,16 @@ offline detections. wl-xeval attaches synthetic detections and pupil traces with
 
 ## P3. The behaviour job (its §11.4, Plan 18b)
 
-**Status:** sent 2026-12-06
+**Status:** sent 2026-12-06; accepted 2026-12-07 (wl-xpreproc's design
+`docs/superpowers/specs/2026-12-07-behaviour-job-design.md` on its branch `spec/behaviour-job`,
+`998507a`). What it relies on from `wlxe` (exit 3 for `ReaderUnpublished`; `--commit`,
+`--xtasks-commit` and `--library`; `x-max-bytes` in the exported schemas; `manifest.json`'s per-task
+status rows; the identifier's lock) is pinned by `tests/test_xpreproc_contract.py`: changing any
+of it is an ask of them. Their ask of us, whether a side tree's report can read the live tree's
+past, is answered by `wlxe run --past-from DIR` (`wl_xeval/runner.py`'s docstring): history and
+flags read DIR, the report is written under `--reports` and says `side: true`, nothing is written or
+locked in DIR, and a side report is never read as past. Its history shows DIR's past and then this
+session marked partial (`history`'s docstring).
 
 **What is asked.** wl-xeval is the analysis repository that wl-preproc's §11.4 and wl.works' Plan 18 call
 `wl-bhveval`. The `behaviour` domain would:

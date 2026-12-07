@@ -1,13 +1,24 @@
 """`wlxe`: run a file's analyses, check declarations, export the schemas, list the blocks.
 
     wlxe run --nwb PATH --xtasks DIR --reports DIR [--library BIB] [--runs 1,3] [--task NAME]
-             [--commit SHA] [--xtasks-commit SHA]
-    wlxe rerun --nwb PATH... (the same options)
+             [--commit SHA] [--xtasks-commit SHA] [--past-from DIR]
+    wlxe rerun --nwb PATH... (the same options but --past-from)
     wlxe check DECLARATION... [--library BIB]
     wlxe schemas export DIR
     wlxe blocks
 
 `--task` analyzes one task of the file and replaces only that task's folder (wl.works' ask 1).
+
+**`--past-from DIR` writes a side report** (wl-xpreproc's ask, its P3 design 2026-12-07 §5.3): history
+and flags read the animal's past from the live tree DIR, and the report is written under `--reports`,
+a side tree. Nothing is written into DIR and no lock is taken there; the manifest says `side: true`,
+and a side report is never read as past (`runner`'s docstring says the rest). wl-xpreproc runs one for
+a request covering only some of a task's runs, which by the PI's ruling never enters history or flags.
+
+**What wl-xpreproc's behaviour job relies on** (its P3; `tests/test_xpreproc_contract.py` pins
+each): exit 3 for `ReaderUnpublished` and for nothing else; `--commit`, `--xtasks-commit` and
+`--library`; `x-max-bytes` in the exported schemas; `manifest.json`'s per-task status rows; and the
+identifier's lock (`report.locked`). Changing any of them is an ask of wl-xpreproc.
 
 **`wlxe rerun` re-runs files under the current declarations** (the spec's call 5, the plan's Task
 12): one `run` a file, **oldest first** by `session_datetime` (an undated file last, files of one
@@ -67,6 +78,9 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("--task", help="analyze this task alone, replacing only its folder")
         command.add_argument("--commit", help="wl-xeval's commit, recorded in the manifest")
         command.add_argument("--xtasks-commit", help="wl-xtasks' commit, recorded in the manifest")
+    run.add_argument("--past-from", type=Path, metavar="DIR",
+                     help="read history's and flags' past from the live tree DIR, writing a side report under "
+                          "--reports; nothing is written into DIR")
 
     check = commands.add_parser("check", help="check analysis declarations")
     check.add_argument("declarations", type=Path, nargs="+")
@@ -90,7 +104,7 @@ def _run(args: argparse.Namespace) -> int:
     try:
         folder = runner.run(view, xtasks_root=args.xtasks, reports_root=args.reports, library=args.library,
                             runs=args.runs, task=args.task, source_path=args.nwb,
-                            provenance=runner.Provenance(args.commit, args.xtasks_commit))
+                            provenance=runner.Provenance(args.commit, args.xtasks_commit), past_from=args.past_from)
     except Exception:
         print("wlxe run: nothing could be written:\n" + traceback.format_exc(), file=sys.stderr)
         return 1

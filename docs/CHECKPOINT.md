@@ -44,11 +44,16 @@ to XE6.** `main` holds T0 alone (the skeleton, registered in wl-orchestrator as 
 
 ## Open with other repositories
 
-- **wl-xpreproc**: P1 (the NWB reader), P2 (test files), P3 (the behaviour job) and P4 (phase 2)
-  wait on it; P5 is answered (`docs/pending-wl-preproc-amendments.md`).
+- **wl-xpreproc**: P1 (the NWB reader), P2 (test files) and P4 (phase 2) wait on it; P5 is
+  answered; P3 (the behaviour job) is accepted, and what it relies on is pinned by
+  `tests/test_xpreproc_contract.py` (`docs/pending-wl-preproc-amendments.md`). Their ask,
+  `wlxe run --past-from DIR` (a side report reading the live tree's past), is built on `build-1`.
+  To tell them: it exists, `side` in the manifest, and a side run's history marks it partial.
 - **wl.works**: W1 to W6 accepted (`docs/pending-wl-works-amendments.md`). To tell it with the
   merge: since the final review a count is an integer in `numbers.json` and in an expectation's
-  `value` and `n`, and `behavior_summary`, `outcome_grid` (2) and `staircase` (3) moved version.
+  `value` and `n`, and `behavior_summary`, `outcome_grid` (2) and `staircase` (3) moved version;
+  the manifest has a `side` field (a side report, `--past-from`), and `history`'s `series` table a
+  `partial` column.
 - **wl-xcon**: a break on a catch trial is to count as a failure on the rig too (the PI,
   2026-12-07); filed there separately. Until then the stage bar here and the rig's differ on it.
 - **wl-xtasks**: X1 and X2 (`docs/pending-wl-xtasks-amendments.md`).

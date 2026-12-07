@@ -323,3 +323,34 @@ def test_a_demo_never_stands_for_a_real_report(tmp_path):
     assert _ids(past) == ["real"]
     assert sorted(_ids(past, include_demo=True)) == ["demo", "real"]
     assert past.values(METRIC, 2, NOW) == [("real", 0.25)]
+
+
+# ---------------------------------------------------------------------------
+# Side reports (`wlxe run --past-from`)
+# ---------------------------------------------------------------------------
+
+def _side(tmp_path: Path, view, side_root: Path) -> Path:
+    """Run `view` as a side report into `side_root`, its past read from the live tree."""
+    return runner.run(view, xtasks_root=tmp_path / "xtasks", reports_root=side_root, library=None,
+                      provenance=runner.Provenance(), registry=REGISTRY, render=render, now=NOW,
+                      past_from=tmp_path / "reports")
+
+
+def test_a_side_report_is_never_read_as_past(tmp_path):
+    """A side report found in a tree, by a copy or a misconfiguration, is left out with a note, so
+    a later live run never counts it; a live report beside it is read."""
+    _declare(tmp_path)
+    live = _view(0, 1)
+    _write(tmp_path, live)
+    partial = _view(1, 4)
+    folder = _side(tmp_path, partial, tmp_path / "side")
+    assert _manifest(folder).side is True
+    assert _ids(read_past(tmp_path / "side", "sim", "sim_task")) == []
+    shutil.copytree(folder, tmp_path / "reports" / "sim" / partial.identity.identifier)
+    past = read_past(tmp_path / "reports", "sim", "sim_task", include_demo=True)
+    assert _ids(past, include_demo=True) == [live.identity.identifier]
+    assert past.notes == (f"sim/{partial.identity.identifier} is a side report, so it is never read as past",)
+    # A later live run of the animal compares the live report alone.
+    later = _write(tmp_path, _view(5, 4))
+    compared = {item.path.split("/")[1] for item in _manifest(later).inputs if item.role == "past_report"}
+    assert compared == {live.identity.identifier}

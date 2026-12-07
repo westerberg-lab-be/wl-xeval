@@ -696,3 +696,108 @@ def test_a_block_that_runs_last_is_handed_a_failed_blocks_numbers_as_written(tmp
     ((_, _, given),) = _Reader.calls
     assert list(given.this_session.numbers) == ["test_crash"]
     assert given.this_session.numbers["test_crash"].metrics == {"ratio": None}
+
+
+# ---------------------------------------------------------------------------
+# A side report: the past read from the live tree, the report written apart (`past_from`)
+# ---------------------------------------------------------------------------
+
+def _tree_state(root: Path) -> dict[str, tuple[bytes, int]]:
+    """Every file and folder under `root`, a file with its bytes and mtime, so any write shows."""
+    return {path.relative_to(root).as_posix(): ((path.read_bytes(), path.stat().st_mtime_ns) if path.is_file()
+                                                 else (b"", 0)) for path in sorted(root.rglob("*"))}
+
+
+def _live_tree(tmp_path: Path, *values: int):
+    """Live reports under `tmp_path / "reports"`, one a day before NOW for each count of correct trials
+    (of 10), each reading its past from the tree itself. Their views, oldest first."""
+    views = []
+    for day, correct in enumerate(values):
+        trials = [SimTrial("correct" if index < correct else "error") for index in range(10)]
+        view = sim.synthetic_session(trials, session_datetime=NOW - dt.timedelta(days=len(values) - day))
+        _run(view, tmp_path, read_past=None)
+        views.append(view)
+    return views
+
+
+def test_a_side_report_reads_the_live_tree_and_writes_nothing_there(tmp_path):
+    declare(tmp_path / "xtasks", "sim_task", "test_summary", extra=WATCHED)
+    live = _live_tree(tmp_path, 1, 2, 1, 2)
+    before = _tree_state(tmp_path / "reports")
+    Summary.calls.clear()
+    folder = _run(_view(), tmp_path, read_past=None, reports_root=tmp_path / "side", past_from=tmp_path / "reports")
+    assert folder == tmp_path / "side" / "sim" / _view().identity.identifier
+    assert _tree_state(tmp_path / "reports") == before  # not a file, folder or lock more, nor one touched
+    assert not (tmp_path / "reports" / "sim" / f".{_view().identity.identifier}.lock").exists()
+    ((_, _, given),) = Summary.calls
+    assert [session.identifier for session in given.sessions()] == [view.identity.identifier for view in live]
+    assert given.this_session.side is True
+    manifest = _manifest(folder)
+    assert manifest.side is True
+    # The flags compared the live reports, listed by their paths in the live tree, and say so.
+    (flagged,) = _report(folder).flags
+    assert flagged.compared == [view.identity.identifier for view in live]
+    assert _report(folder).flag_notes == [runner.SIDE_NOTE]
+    compared = [item.path for item in manifest.inputs if item.role == "past_report"]
+    assert compared and all((tmp_path / "reports" / path).is_file() for path in compared)
+    # A live run says nothing of the kind, and its manifest is not a side one.
+    live_folder = _run(_view(), tmp_path, read_past=None)
+    assert (_manifest(live_folder).side, _report(live_folder).flag_notes) == (False, [])
+
+
+def test_a_side_report_hands_its_reader_the_live_tree(tmp_path):
+    declare(tmp_path / "xtasks", "sim_task", "test_summary")
+    (tmp_path / "live").mkdir()
+    past = _Past()
+    _run(_view(), tmp_path, read_past=past, reports_root=tmp_path / "side", past_from=tmp_path / "live")
+    assert past.asked == [(tmp_path / "live", "sim", "sim_task", True)]
+    _run(_view(), tmp_path, read_past=past)
+    assert past.asked[-1] == (tmp_path / "reports", "sim", "sim_task", True)
+
+
+def test_a_block_that_runs_last_is_told_its_report_is_a_side_one(tmp_path):
+    _Reader.calls.clear()
+    declare(tmp_path / "xtasks", "sim_task", "test_summary", "test_reader")
+    (tmp_path / "live").mkdir()
+    _run(_view(), tmp_path, registry=REGISTRY | {"test_reader": _Reader}, reports_root=tmp_path / "side",
+         past_from=tmp_path / "live")
+    ((_, _, given),) = _Reader.calls
+    assert given.this_session.side is True
+    _run(_view(), tmp_path, registry=REGISTRY | {"test_reader": _Reader})
+    assert _Reader.calls[-1][2].this_session.side is False
+
+
+@pytest.mark.parametrize("where", ["missing", "same", "side_inside_live", "live_inside_side"])
+def test_a_side_report_is_never_written_into_the_tree_it_reads(tmp_path, where):
+    declare(tmp_path / "xtasks", "sim_task", "test_summary")
+    live, side = {"missing": (tmp_path / "nowhere", tmp_path / "side"),
+                  "same": (tmp_path / "reports", tmp_path / "reports"),
+                  "side_inside_live": (tmp_path / "reports", tmp_path / "reports" / "side"),
+                  "live_inside_side": (tmp_path / "side" / "live", tmp_path / "side")}[where]
+    if where != "missing":
+        live.mkdir(parents=True)
+    with pytest.raises(ValueError, match="not a folder that exists" if where == "missing" else "one holds the other"):
+        _run(_view(), tmp_path, reports_root=side, past_from=live)
+    assert not (side / "sim").exists() and not (live / "sim").exists() and not (tmp_path / "nowhere").exists()
+
+
+def test_a_side_and_a_live_report_are_never_merged(tmp_path):
+    declare(tmp_path / "xtasks", "sim_task", "test_summary")
+    (tmp_path / "live").mkdir()
+    view = _two_tasks()
+    folder = _run(view, tmp_path, task="sim_task")
+    before = _tree_state(folder)
+    with pytest.raises(ValueError, match="holds a live report, and this run writes a side one"):
+        _run(view, tmp_path, task="other_task", past_from=tmp_path / "live")
+    assert _tree_state(folder) == before
+    side = tmp_path / "side"
+    folder = _run(view, tmp_path, task="sim_task", reports_root=side, past_from=tmp_path / "live")
+    before = _tree_state(folder)
+    with pytest.raises(ValueError, match="holds a side report, and this run writes a live one"):
+        _run(view, tmp_path, task="other_task", reports_root=side)
+    assert _tree_state(folder) == before
+    # Two side runs of one file's tasks merge as any two runs do.
+    folder = _run(view, tmp_path, task="other_task", reports_root=side, past_from=tmp_path / "live")
+    assert [(row.task, row.status) for row in _manifest(folder).tasks] == [
+        ("sim_task", "analyzed"), ("other_task", "no_declaration")]
+    assert _manifest(folder).side is True

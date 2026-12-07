@@ -29,6 +29,23 @@ The animal's past is read once a task, by `past.read_past` unless the caller pas
 `read_past`, with its demos (which `Past.sessions` and `Past.values` leave out unless asked, so only
 `history`'s `include_demo` sees them), and handed both to the blocks and to the flags.
 
+**`past_from` (`wlxe run --past-from DIR`) reads the past from another tree** than the one written:
+history and flags read the live tree DIR, and the report is written under `reports_root`, a side
+tree. wl-xpreproc runs one for a request covering only some of a task's runs, which by the PI's
+ruling never enters history or flags (its P3 design, 2026-12-07, §5.3). So:
+- **Nothing is written into DIR, and no lock is taken there.** The past is read as every run reads
+  it, without the identifier's lock (folders are replaced by renames); the lock is taken in the side
+  tree alone, while writing. wl-xpreproc's own taking of the lock after `wlxe` exits cannot wait on
+  this run.
+- DIR must be a folder that exists, and neither it nor `reports_root` may hold the other, so the side
+  report can never land in the live tree.
+- The manifest says `side: true`. `read_past` never reads a side report as past, and a run refuses
+  to merge a side manifest with a live one either way, so a later live run never counts it.
+- **Its history shows the live tree's past and then this session, marked partial** (`history`'s
+  `partial` column, an open magenta ring, and a note naming the runs it covers). Its flags compare
+  this session's values with the live tree's reports, and say in a note that its values come from
+  the runs it covers alone. Its expectations are judged as any report's.
+
 **A block that `runs_last` runs after the task's other blocks** and is handed their numbers, as
 written, in `past.this_session` (`history` draws this session's values from them); every block is
 handed the declaration's version there. The report lists the blocks in the declaration's order
@@ -62,8 +79,8 @@ from wl_xeval.report import (MANIFEST, NUMBERS, REPORT, BlockEntry, BlockNumbers
                              write_tree)
 from wl_xeval.session import Identity, SessionView, TaskSlice
 
-__all__ = ["Provenance", "NEED_REASONS", "DEMO_NOTE", "UNDATED_NOTE", "PAST_NOTES", "unmet_needs",
-           "run_block", "run"]
+__all__ = ["Provenance", "NEED_REASONS", "DEMO_NOTE", "UNDATED_NOTE", "SIDE_NOTE", "PAST_NOTES",
+           "unmet_needs", "run_block", "run"]
 
 #: Why each need goes unmet, as a skipped block's reason says it.
 NEED_REASONS: Mapping[str, str] = {
@@ -219,13 +236,16 @@ def _render_default(figure) -> bytes:
 #: The flag notes of a session compared with nothing.
 DEMO_NOTE = "a demo is compared with nothing"
 UNDATED_NOTE = "this session has no date, so no earlier session is compared with it"
+#: The flag note of a side report (`past_from`) whose watched metrics are compared.
+SIDE_NOTE = ("this is a side report: its values come from the runs it covers alone, and are compared with the "
+             "live tree's reports")
 #: How many of the past's notes a task's row keeps, the rest counted: an engineering default, so a
 #: tree of unreadable reports cannot outgrow the manifest's bound.
 PAST_NOTES = 5
 
 
 def _compare(declaration: Declaration, registry: Mapping[str, type[Block]], numbers: Mapping[str, BlockNumbers],
-             past: Past, identity: Identity) -> tuple[list[FlagResult], list[str], list[Input]]:
+             past: Past, identity: Identity, side: bool = False) -> tuple[list[FlagResult], list[str], list[Input]]:
     """Each watched metric against the past: the flags, the notes, and the past reports compared (each
     `report.json` with the `numbers.json` of each block whose value it gave)."""
     watch = watched(declaration)
@@ -235,7 +255,7 @@ def _compare(declaration: Declaration, registry: Mapping[str, type[Block]], numb
         return [], [DEMO_NOTE], []
     if identity.session_datetime is None:
         return [], [UNDATED_NOTE], []
-    flags, notes, compared = [], [], {}
+    flags, notes, compared = [], [SIDE_NOTE] if side else [], {}
     for metric, settings in watch:
         block, _, name = metric.partition(".")
         value = numbers[block].metrics.get(name) if block in numbers else None
@@ -275,10 +295,11 @@ class _Task:
     inputs: list[Input]
 
 
-def _analyze(view: SessionView, slice_: TaskSlice, *, xtasks_root: Path, reports_root: Path,
+def _analyze(view: SessionView, slice_: TaskSlice, *, xtasks_root: Path, past_root: Path, side: bool,
              keys: frozenset[str] | None, registry: Mapping[str, type[Block]], render: Callable,
              read_past: Callable, stamp: dict) -> _Task:
-    """One task: its row, its folder's files (None for no folder) and the inputs read for it."""
+    """One task: its row, its folder's files (None for no folder) and the inputs read for it. Its
+    past is read from `past_root`; `side` says the report is written apart from it."""
     name = slice_.task
     notes = [] if keys is not None else ["no library was given, so the declaration's citation keys were not checked"]
 
@@ -302,7 +323,7 @@ def _analyze(view: SessionView, slice_: TaskSlice, *, xtasks_root: Path, reports
         return _Task(row("no_trials", NEED_REASONS["trials"]), None, inputs)
     declaration = loaded.declaration
 
-    past = read_past(reports_root, view.identity.subject, name, include_demo=True)
+    past = read_past(past_root, view.identity.subject, name, include_demo=True)
     notes += _past_notes(past)
     kept: dict[str, BlockNumbers] = {}
     files: dict[str, bytes] = {}
@@ -315,7 +336,7 @@ def _analyze(view: SessionView, slice_: TaskSlice, *, xtasks_root: Path, reports
             by_index[index] = BlockEntry(name=block.name, version=block.version, status="skipped",
                                         reason='when = "online": wl-xonline runs it live, during the session')
             continue
-        this = ThisSession(loaded.version, dict(kept) if _runs_last(block) else {})
+        this = ThisSession(loaded.version, dict(kept) if _runs_last(block) else {}, side=side)
         entry, numbers, figures = run_block(block, slice_, use.settings,
                                             dataclasses.replace(past, this_session=this))
         block_files: dict[str, bytes] = {}
@@ -340,7 +361,7 @@ def _analyze(view: SessionView, slice_: TaskSlice, *, xtasks_root: Path, reports
     catalogue = {f"{use.name}.{key}": metric for use in declaration.blocks
                  for key, metric in registry[use.name].metrics.items()}
     judged = evaluate(declaration.expectations, kept, {entry.name: entry for entry in entries}, catalogue)
-    flags, flag_notes, compared = _compare(declaration, registry, kept, past, view.identity)
+    flags, flag_notes, compared = _compare(declaration, registry, kept, past, view.identity, side)
     run_numbers = set(slice_.run_numbers)
     hashes = sorted({str(value) for number, value in zip(view.runs["run_number"], view.runs["task_hash"], strict=True)
                      if int(number) in run_numbers and value is not None})
@@ -360,16 +381,34 @@ def _file_inputs(view: SessionView, source_path: Path | None) -> list[Input]:
     return [_stat_input(role, Path(source_path), str(source_path), None, hashed=False)]
 
 
+def _side_problem(past_from: Path, reports_root: Path) -> str | None:
+    """Why a side report cannot be written under `reports_root` with its past read from `past_from`."""
+    if not past_from.is_dir():
+        return f"--past-from {past_from} is not a folder that exists: the live tree is read, never made"
+    live, side = past_from.resolve(), reports_root.resolve()
+    if live == side or live in side.parents or side in live.parents:
+        return (f"--reports {reports_root} and --past-from {past_from} are one tree or one holds the other: a side "
+                "report is written apart from the live tree it reads")
+    return None
+
+
 def run(view: SessionView, *, xtasks_root: Path, reports_root: Path, library: Path | None,
         runs: Iterable[int] | None = None, provenance: Provenance, task: str | None = None,
         source_path: Path | None = None, registry: Mapping[str, type[Block]] | None = None,
         render: Callable | None = None, read_past: Callable[..., Past] | None = None,
-        now: dt.datetime | None = None) -> Path:
+        now: dt.datetime | None = None, past_from: Path | None = None) -> Path:
     """Analyze the file `view` (each task, or only `task`) into `<reports_root>/<subject>/<identifier>/`,
     and return that folder. `library` is wl-xcon's `library.bib`, or None to skip the citation check;
     `runs` selects run numbers; `source_path` is the file read, recorded as an input; `now` fixes
-    `created_at`. `read_past(reports_root, subject, task, include_demo=True)` reads a task's past."""
+    `created_at`. `read_past(root, subject, task, include_demo=True)` reads a task's past, from
+    `reports_root`, or from `past_from` when given: a side report, as the module's docstring says."""
     xtasks_root, reports_root = Path(xtasks_root), Path(reports_root)
+    side = past_from is not None
+    if side:
+        past_from = Path(past_from)
+        problem = _side_problem(past_from, reports_root)
+        if problem:
+            raise ValueError(problem)
     registry = blocks.BLOCKS if registry is None else registry  # read now, as `declaration.check` reads it
     keys = None if library is None else library_keys(library)
     recorded = view.tasks()
@@ -386,8 +425,8 @@ def run(view: SessionView, *, xtasks_root: Path, reports_root: Path, library: Pa
     for name in chosen:
         slice_ = view.for_task(name, runs=selected)
         excluded += [ExcludedRun(run_number=item.run_number, task=name, reason=item.reason) for item in slice_.excluded]
-        done.append(_analyze(view, slice_, xtasks_root=xtasks_root, reports_root=reports_root, keys=keys,
-                             registry=registry, render=render or _render_default,
+        done.append(_analyze(view, slice_, xtasks_root=xtasks_root, past_root=past_from if side else reports_root,
+                             side=side, keys=keys, registry=registry, render=render or _render_default,
                              read_past=read_past or _read_past, stamp=stamp))
     problems = [problem for item in done for name_, data in (item.files or {}).items()
                 if (problem := bound_problem(f"{item.row.task}/{name_}", data))]
@@ -399,13 +438,17 @@ def run(view: SessionView, *, xtasks_root: Path, reports_root: Path, library: Pa
         identifier=identity.identifier, subject=identity.subject, session_id=identity.session_id,
         session_datetime=identity.session_datetime, rig=identity.rig, montage_id=identity.montage_id,
         activation_id=identity.activation_id, supersedes_activation_id=identity.supersedes_activation_id,
-        demo=identity.demo, source=identity.source, synthetic=list(identity.synthetic),
+        demo=identity.demo, side=side, source=identity.source, synthetic=list(identity.synthetic),
         inputs=_file_inputs(view, source_path) + [item for one in done for item in one.inputs], wl_xeval=xeval,
         wl_xtasks_commit=provenance.wl_xtasks_commit, created_at=created, tasks=[item.row for item in done],
         excluded=excluded, notes=[*view.notes, *view.task_notes()])
     with locked(reports_root, identity.subject, identity.identifier):
-        merged = merge_manifest(read_manifest(reports_root, identity.subject, identity.identifier), manifest,
-                                set(chosen))
+        held = read_manifest(reports_root, identity.subject, identity.identifier)
+        if held is not None and held.side != side:
+            raise ValueError(
+                f"{identity.subject}/{identity.identifier} holds a {'side' if held.side else 'live'} report, and this "
+                f"run writes a {'side' if side else 'live'} one: the two are never merged into one manifest")
+        merged = merge_manifest(held, manifest, set(chosen))
         problem = bound_problem(MANIFEST, dump(merged))
         if problem:
             raise ReportTooLarge(problem)

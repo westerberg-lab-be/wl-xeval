@@ -23,6 +23,12 @@ group is `flags.py`'s to refuse until the past carries area.
 - **A folder being written is not read**: `write_tree` leaves `<name>.partial-<pid>` and
   `<name>.old-<pid>` beside a folder for a moment, and the identifier's lock is
   `.<identifier>.lock`, a file. Only `<identifier>/` folders and their `<task>/` are read.
+- **A side report is never read as past**, with a note (`ReportManifest.side`: one written by
+  `wlxe run --past-from DIR`, apart from the live tree DIR; wl-xpreproc writes one for a request
+  covering only some of a task's runs, which by the PI's ruling never enters history or flags). A
+  side tree is a tree of its own, so a live tree holds none; the note says one was found.
+- **Nothing is written, and no lock taken**, in the tree read: it may be another run's `--past-from`
+  live tree, which wl-xpreproc locks while it copies.
 - **A report that cannot be read is left out, with a note** (`Past.notes`), never failing the run:
   an old report does not stop a new one. A block's `numbers.json` that cannot be read leaves that
   block's numbers out alone.
@@ -77,12 +83,14 @@ class PastSession:
 @dataclasses.dataclass(frozen=True)
 class ThisSession:
     """This session, as far as its run has gone, for a block that reads it (`history`): the
-    version of the declaration it runs under, and the numbers of the task's other blocks. The
-    runner hands a block that `runs_last` every other block's numbers that were written; every
-    other block, none."""
+    version of the declaration it runs under, the numbers of the task's other blocks, and whether
+    its report is a side report (`wlxe run --past-from`, `ReportManifest.side`), which no later
+    session's past will hold. The runner hands a block that `runs_last` every other block's numbers
+    that were written; every other block, none."""
 
     declaration_version: str | None = None
     numbers: Mapping[str, BlockNumbers] = dataclasses.field(default_factory=dict)
+    side: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -178,6 +186,9 @@ def read_past(reports_root: Path, subject: str, task: str, *, include_demo: bool
             manifest = ReportManifest.model_validate_json(path.read_bytes())
         except (OSError, ValidationError) as error:
             notes.append(_note(f"{subject}/{child.name}/{MANIFEST}", error))
+            continue
+        if manifest.side:
+            notes.append(f"{subject}/{child.name} is a side report, so it is never read as past")
             continue
         if manifest.subject == subject and (include_demo or not manifest.demo):
             found.append((child, manifest))

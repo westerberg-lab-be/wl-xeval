@@ -219,10 +219,13 @@ def _slice(when: dt.datetime | None = None, *, demo: bool = False, config: str |
     return view.for_task("sim_task")
 
 
-def _history(sessions, *, this=None, task=None, series=("behavior_summary.percent_correct",), **settings):
+def _history(sessions, *, this=None, task=None, series=("behavior_summary.percent_correct",), side=False,
+             **settings):
     """`History` run on `task` (a session on day 40 by default) over `sessions`, with this
-    session's numbers `this` (blocks by name) and declaration version `sha256:d`."""
-    present = ThisSession(declaration_version="sha256:d", numbers={item.block: item for item in this or ()})
+    session's numbers `this` (blocks by name) and declaration version `sha256:d`, in a side report
+    when `side`."""
+    present = ThisSession(declaration_version="sha256:d", numbers={item.block: item for item in this or ()},
+                          side=side)
     past = dataclasses.replace(Past(tuple(sessions)), this_session=present)
     return History().run(task or _slice(), History.Settings(series=series, **settings), past)
 
@@ -759,3 +762,60 @@ def test_a_series_with_no_value_is_a_short_band():
     full, empty = result.figures[0].figure.get_axes()
     assert empty.get_position().height < 0.5 * full.get_position().height
     assert polish_problems(result.figures[0].figure) == []
+
+
+# ---------------------------------------------------------------------------
+# A side report's history (`wlxe run --past-from`)
+# ---------------------------------------------------------------------------
+
+def test_a_side_reports_history_marks_this_session_partial():
+    """The past, then this session marked partial: in the table, the figure, its key and alt text,
+    and a note naming its runs and the runs left out."""
+    view = sim.synthetic_session([SimTrial("correct"), SimTrial("error", run=2), SimTrial("correct", run=3)],
+                                 session_datetime=START + dt.timedelta(days=40))
+    task = view.for_task("sim_task", runs=[1, 3])
+    sessions = [_past_session("a", START, numbers=[_correct(0.5)]),
+                _past_session("b", START + dt.timedelta(days=1), numbers=[_correct(0.6)])]
+    result = _history(sessions, this=[_correct(0.7)], task=task, side=True)
+    rows = result.tables["series"].rows()
+    assert [(row["identifier"], row["partial"]) for row in rows] == [
+        ("a", False), ("b", False), (view.identity.identifier, True)]
+    assert result.metrics["n_sessions"] == 3
+    assert ("this session is partial: a side report of the task's runs 1, 3, runs 2 left out, its past read from "
+            "the live tree; it is shown here, and no later history shows it") in result.notes
+    figure = result.figures[0]
+    assert "as an open magenta ring, partial (a side report of some of its runs)" in figure.alt
+    assert polish_problems(figure.figure) == []
+    panel = figure.figure.get_axes()[-1]
+    (ring,) = [item for item in panel.collections if len(item.get_offsets()) == 1
+               and tuple(np.round(item.get_edgecolor()[0][:3], 3)) == tuple(np.round(mcolors.to_rgb(MAGENTA), 3))]
+    assert len(ring.get_facecolor()) == 0 or ring.get_facecolor()[0][3] == 0
+    keys = [text.get_text() for legend in figure.figure.legends for text in legend.get_texts()]
+    assert "This session (partial)" in keys and "This session" not in keys
+    # A live report's history marks nothing.
+    live = _history(sessions, this=[_correct(0.7)], task=task)
+    assert [row["partial"] for row in live.tables["series"].rows()] == [False, False, False]
+    assert not any(note.startswith("this session is partial") for note in live.notes)
+    assert "in magenta" in live.figures[0].alt
+    keys = [text.get_text() for legend in live.figures[0].figure.legends for text in legend.get_texts()]
+    assert "This session" in keys and "This session (partial)" not in keys
+
+
+def test_a_side_runs_history_reads_the_live_tree_and_no_later_history_shows_it(tmp_path):
+    """The path, not the piece: live reports, a side report reading them, then a later live
+    report, whose history holds the live sessions alone."""
+    root = tmp_path
+    _declare(root / "xtasks", _declaration())
+    live = [_session(day) for day in (0, 1, 2)]
+    for view in live:
+        _run(root, view)
+    partial = _session(3)
+    side = runner.run(partial, xtasks_root=root / "xtasks", reports_root=root / "side", library=None,
+                      provenance=runner.Provenance(), render=lambda figure: b"\x89PNG", now=NOW,
+                      past_from=root / "reports", runs=[1])
+    rows = _numbers(side).tables["series"]
+    assert [(row["identifier"], row["partial"]) for row in rows] == [
+        *((view.identity.identifier, False) for view in live), (partial.identity.identifier, True)]
+    later = _run(root, _session(4))
+    assert [row["identifier"] for row in _numbers(later).tables["series"]] == [
+        *(view.identity.identifier for view in live), _session(4).identity.identifier]

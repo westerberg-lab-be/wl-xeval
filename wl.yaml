@@ -138,3 +138,18 @@ publishes:
       block, an expectation and a flag can end in. Written by
       tools/sample_reports.py, never by hand, and held to it by
       tests/test_samples.py; the eye events are synthetic and say so.
+
+  - name: wlxe-run
+    kind: cli
+    at: wl_xeval/cli.py
+    stability: provisional
+    what: >-
+      The `wlxe run` and `wlxe rerun` commands, as another package runs them:
+      --nwb, --xtasks (a wl-xtasks checkout), --reports (the reports root),
+      --library (wl-xcon's library.bib), --runs, --task, and --commit and
+      --xtasks-commit, which are recorded in the manifest. Its exit codes and
+      the report tree it writes are the contract. Published so that a package
+      that runs the program without importing it, as wl-xpreproc's behaviour
+      job does, can declare that it depends on it (as `consumes`), and
+      `wlo dependents wl-xeval` names it. A `requires` edge would close a
+      cycle, since this package already requires wl-xpreproc.

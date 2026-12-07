@@ -209,9 +209,10 @@ class ReportManifest(_Model):
     demo: bool
     side: bool = Field(False, description=(
         "A side report: written by `wlxe run --past-from DIR` apart from the live tree DIR, whose reports its history "
-        "and flags read (and its past_report inputs' paths are relative to). wl-xpreproc writes one for a request "
-        "covering only some of a task's runs (the PI's ruling, 2026-12-07). A side report is never read as any "
-        "session's past, and is never merged with a live report's manifest."))
+        "reads. wl-xpreproc writes one for a request covering only some of a task's runs (the PI's ruling, "
+        "2026-12-07). A side report raises no flags (its task reports' flags are empty and their flag_notes say "
+        "\"flags are not raised on a report covering only some runs\"), is never read as any session's past, and "
+        "is never merged with a live report's manifest."))
     source: Literal["nwb", "rig_record", "sim", "live_stream"]
     synthetic: list[str] = Field(default_factory=list)
     inputs: list[Input] = Field(default_factory=list)

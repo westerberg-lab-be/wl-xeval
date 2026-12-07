@@ -732,17 +732,30 @@ def test_a_side_report_reads_the_live_tree_and_writes_nothing_there(tmp_path):
     ((_, _, given),) = Summary.calls
     assert [session.identifier for session in given.sessions()] == [view.identity.identifier for view in live]
     assert given.this_session.side is True
-    manifest = _manifest(folder)
-    assert manifest.side is True
-    # The flags compared the live reports, listed by their paths in the live tree, and say so.
-    (flagged,) = _report(folder).flags
-    assert flagged.compared == [view.identity.identifier for view in live]
-    assert _report(folder).flag_notes == [runner.SIDE_NOTE]
-    compared = [item.path for item in manifest.inputs if item.role == "past_report"]
-    assert compared and all((tmp_path / "reports" / path).is_file() for path in compared)
-    # A live run says nothing of the kind, and its manifest is not a side one.
-    live_folder = _run(_view(), tmp_path, read_past=None)
-    assert (_manifest(live_folder).side, _report(live_folder).flag_notes) == (False, [])
+    assert _manifest(folder).side is True
+    # A live run's manifest is not a side one.
+    assert _manifest(_run(_view(), tmp_path, read_past=None)).side is False
+
+
+def test_a_side_report_raises_no_flags_even_where_a_value_would_flag(tmp_path):
+    """The PI, 2026-12-07: a side report shows numbers and history only; flags come from
+    full-session reports. Its report says so in plain words, and compares no past report."""
+    declare(tmp_path / "xtasks", "sim_task", "test_summary", extra=WATCHED)
+    live = _live_tree(tmp_path, 1, 2, 1, 2)
+    side = _run(_view(), tmp_path, read_past=None, reports_root=tmp_path / "side", past_from=tmp_path / "reports")
+    written = _report(side)
+    assert written.flags == []
+    assert written.flag_notes == ["flags are not raised on a report covering only some runs"] == [runner.SIDE_NOTE]
+    assert [item.role for item in _manifest(side).inputs] == ["declaration"]
+    assert _numbers(side, "test_summary").metrics["percent_correct"] == pytest.approx(2 / 3)
+    # The same session against the same past, as a live report, would flag: the value is far out.
+    (flagged,) = _report(_run(_view(), tmp_path, read_past=None)).flags
+    assert (flagged.metric, flagged.direction, flagged.compared) == (
+        "test_summary.percent_correct", "above", [view.identity.identifier for view in live])
+    # Nothing watched, it still says so.
+    declare(tmp_path / "xtasks", "sim_task", "test_summary")
+    side = _run(_view(), tmp_path, read_past=None, reports_root=tmp_path / "side", past_from=tmp_path / "reports")
+    assert (_report(side).flags, _report(side).flag_notes) == ([], [runner.SIDE_NOTE])
 
 
 def test_a_side_report_hands_its_reader_the_live_tree(tmp_path):

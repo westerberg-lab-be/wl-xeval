@@ -30,7 +30,7 @@ The animal's past is read once a task, by `past.read_past` unless the caller pas
 `history`'s `include_demo` sees them), and handed both to the blocks and to the flags.
 
 **`past_from` (`wlxe run --past-from DIR`) reads the past from another tree** than the one written:
-history and flags read the live tree DIR, and the report is written under `reports_root`, a side
+history reads the live tree DIR, and the report is written under `reports_root`, a side
 tree. wl-xpreproc runs one for a request covering only some of a task's runs, which by the PI's
 ruling never enters history or flags (its P3 design, 2026-12-07, §5.3). So:
 - **Nothing is written into DIR, and no lock is taken there.** The past is read as every run reads
@@ -42,9 +42,11 @@ ruling never enters history or flags (its P3 design, 2026-12-07, §5.3). So:
 - The manifest says `side: true`. `read_past` never reads a side report as past, and a run refuses
   to merge a side manifest with a live one either way, so a later live run never counts it.
 - **Its history shows the live tree's past and then this session, marked partial** (`history`'s
-  `partial` column, an open magenta ring, and a note naming the runs it covers). Its flags compare
-  this session's values with the live tree's reports, and say in a note that its values come from
-  the runs it covers alone. Its expectations are judged as any report's.
+  `partial` column, an open magenta ring, and a note naming the runs it covers).
+- **It raises no flags** (the PI, 2026-12-07): a side report shows numbers and history only, and
+  flags come from full-session reports. Its `flags` is empty, whatever it watches, and its
+  `flag_notes` says why (`SIDE_NOTE`); no past report is compared, so none is listed as an input. Its
+  expectations are judged as any report's.
 
 **A block that `runs_last` runs after the task's other blocks** and is handed their numbers, as
 written, in `past.this_session` (`history` draws this session's values from them); every block is
@@ -236,9 +238,8 @@ def _render_default(figure) -> bytes:
 #: The flag notes of a session compared with nothing.
 DEMO_NOTE = "a demo is compared with nothing"
 UNDATED_NOTE = "this session has no date, so no earlier session is compared with it"
-#: The flag note of a side report (`past_from`) whose watched metrics are compared.
-SIDE_NOTE = ("this is a side report: its values come from the runs it covers alone, and are compared with the "
-             "live tree's reports")
+#: The flag note of a side report (`past_from`), which raises none (the PI, 2026-12-07).
+SIDE_NOTE = "flags are not raised on a report covering only some runs"
 #: How many of the past's notes a task's row keeps, the rest counted: an engineering default, so a
 #: tree of unreadable reports cannot outgrow the manifest's bound.
 PAST_NOTES = 5
@@ -248,6 +249,8 @@ def _compare(declaration: Declaration, registry: Mapping[str, type[Block]], numb
              past: Past, identity: Identity, side: bool = False) -> tuple[list[FlagResult], list[str], list[Input]]:
     """Each watched metric against the past: the flags, the notes, and the past reports compared (each
     `report.json` with the `numbers.json` of each block whose value it gave)."""
+    if side:
+        return [], [SIDE_NOTE], []
     watch = watched(declaration)
     if not watch:
         return [], [], []
@@ -255,7 +258,7 @@ def _compare(declaration: Declaration, registry: Mapping[str, type[Block]], numb
         return [], [DEMO_NOTE], []
     if identity.session_datetime is None:
         return [], [UNDATED_NOTE], []
-    flags, notes, compared = [], [SIDE_NOTE] if side else [], {}
+    flags, notes, compared = [], [], {}
     for metric, settings in watch:
         block, _, name = metric.partition(".")
         value = numbers[block].metrics.get(name) if block in numbers else None

@@ -106,7 +106,7 @@ def test_past_from_reads_the_live_tree_and_writes_a_side_report(tmp_path, opened
     assert asked[-1] == [1, 3]
     assert report.ReportManifest.model_validate_json((folder / "manifest.json").read_bytes()).side is True
     written = report.TaskReport.model_validate_json((folder / "sim_task" / "report.json").read_bytes())
-    assert written.flag_notes == [runner.SIDE_NOTE, "test_summary.percent_correct: flat history: every past value was 0"]
+    assert (written.flags, written.flag_notes) == ([], ["flags are not raised on a report covering only some runs"])
     assert sorted(path.relative_to(tmp_path) for path in (tmp_path / "reports").rglob("*")) == live
     # A live tree that does not exist, or the side tree itself, writes nothing: exit 1.
     for past_from in (tmp_path / "nowhere", tmp_path / "side"):

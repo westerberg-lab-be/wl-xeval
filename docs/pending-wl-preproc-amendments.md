@@ -85,10 +85,11 @@ offline detections. wl-xeval attaches synthetic detections and pupil traces with
 `--xtasks-commit` and `--library`; `x-max-bytes` in the exported schemas; `manifest.json`'s per-task
 status rows; the identifier's lock) is pinned by `tests/test_xpreproc_contract.py`: changing any
 of it is an ask of them. Their ask of us, whether a side tree's report can read the live tree's
-past, is answered by `wlxe run --past-from DIR` (`wl_xeval/runner.py`'s docstring): history and
-flags read DIR, the report is written under `--reports` and says `side: true`, nothing is written or
-locked in DIR, and a side report is never read as past. Its history shows DIR's past and then this
-session marked partial (`history`'s docstring).
+past, is answered by `wlxe run --past-from DIR` (`wl_xeval/runner.py`'s docstring): history reads
+DIR, the report is written under `--reports` and says `side: true`, nothing is written or locked in
+DIR, and a side report is never read as past. Its history shows DIR's past and then this session
+marked partial (`history`'s docstring). It raises no flags (the PI, 2026-12-07): flags come from
+full-session reports, and its report says "flags are not raised on a report covering only some runs".
 
 **What is asked.** wl-xeval is the analysis repository that wl-preproc's §11.4 and wl.works' Plan 18 call
 `wl-bhveval`. The `behaviour` domain would:

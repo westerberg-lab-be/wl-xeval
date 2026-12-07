@@ -10,9 +10,10 @@
 `--task` analyzes one task of the file and replaces only that task's folder (wl.works' ask 1).
 
 **`--past-from DIR` writes a side report** (wl-xpreproc's ask, its P3 design 2026-12-07 §5.3): history
-and flags read the animal's past from the live tree DIR, and the report is written under `--reports`,
-a side tree. Nothing is written into DIR and no lock is taken there; the manifest says `side: true`,
-and a side report is never read as past (`runner`'s docstring says the rest). wl-xpreproc runs one for
+reads the animal's past from the live tree DIR, and the report is written under `--reports`, a side
+tree. It raises no flags (the PI, 2026-12-07). Nothing is written into DIR and no lock is taken there;
+the manifest says `side: true`, and a side report is never read as past (`runner`'s docstring says the
+rest). wl-xpreproc runs one for
 a request covering only some of a task's runs, which by the PI's ruling never enters history or flags.
 
 **What wl-xpreproc's behaviour job relies on** (its P3; `tests/test_xpreproc_contract.py` pins
@@ -79,8 +80,8 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("--commit", help="wl-xeval's commit, recorded in the manifest")
         command.add_argument("--xtasks-commit", help="wl-xtasks' commit, recorded in the manifest")
     run.add_argument("--past-from", type=Path, metavar="DIR",
-                     help="read history's and flags' past from the live tree DIR, writing a side report under "
-                          "--reports; nothing is written into DIR")
+                     help="read history's past from the live tree DIR, writing a side report, which raises no flags, "
+                          "under --reports; nothing is written into DIR")
 
     check = commands.add_parser("check", help="check analysis declarations")
     check.add_argument("declarations", type=Path, nargs="+")

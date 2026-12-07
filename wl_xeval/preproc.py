@@ -1,7 +1,8 @@
-"""The single import point: the one module that imports wl-preproc.
+"""The single import point: the one module that imports wl-xpreproc (wl-preproc until 2026-12-06).
 
-`PREPROC` is the one place wl-preproc's import name is written, so its rename (to wl-xpreproc,
-decided 2026-12-06) changes one line here. Its readers are imported when a function here needs
+`PREPROC` is the one place wl-xpreproc's import name is written, so its rename from wl-preproc
+(decided 2026-12-06, read here by its new name since 2026-12-07) changed one line here; its old
+import name is an alias wl-xpreproc keeps for one release, and is written nowhere in this package. Its readers are imported when a function here needs
 them, never when this module is imported: wl-preproc is a checkout, not an installed dependency,
 and `open_nwb` must raise its own error, not an `ImportError`. `tests/test_preproc.py` holds every
 other module to this, with the parser.
@@ -46,8 +47,8 @@ from wl_xeval import session
 from wl_xeval.session import Identity, SessionView, split_settings
 from wl_xeval.table import Table
 
-#: wl-preproc's import name, written here and nowhere else.
-PREPROC = "wl_preproc"
+#: wl-xpreproc's import name, written here and nowhere else.
+PREPROC = "wl_xpreproc"
 
 #: Where wl-xcon keeps a session's record, and its strobed words there.
 XCON = "xcon"

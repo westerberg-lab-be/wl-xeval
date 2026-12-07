@@ -392,15 +392,15 @@ def test_the_session_axis_spans_its_first_to_its_last_trial():
     assert ax.get_xlim() == (0.0, 9.0)
 
 
-def test_the_block_imports_first_without_wl_preproc_or_matplotlib():
+def test_the_block_imports_first_without_wl_xpreproc_or_matplotlib():
     """A reader may import the block's module before `blocks` (wl-xonline imports blocks by name):
     the package reads `blocks` first, so the circle between them closes, and nothing loads
     wl-preproc or matplotlib until a figure is drawn."""
-    code = ("import sys\nsys.modules['wl_preproc'] = None\n"
+    code = ("import sys\nsys.modules['wl_xpreproc'] = sys.modules['wl_preproc'] = None\n"
             "import wl_xeval.behavior_summary as b\nimport wl_xeval.blocks as r\n"
             "assert r.BLOCKS['behavior_summary'] is b.BehaviorSummary\n"
             "print(sorted(name for name, module in sys.modules.items()\n"
-            "             if module is not None and name.split('.')[0] in ('wl_preproc', 'matplotlib')))\n")
+            "             if module is not None and name.split('.')[0] in ('wl_xpreproc', 'wl_preproc', 'matplotlib')))\n")
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "[]"

@@ -533,12 +533,12 @@ def test_it_runs_through_the_runner_and_writes_strict_json():
     assert {row["epoch"] for row in loaded["tables"]["rates_by_group"]} == {"fixation", "after_go"}
 
 
-def test_the_block_imports_first_without_wl_preproc_or_matplotlib():
-    code = ("import sys\nsys.modules['wl_preproc'] = None\n"
+def test_the_block_imports_first_without_wl_xpreproc_or_matplotlib():
+    code = ("import sys\nsys.modules['wl_xpreproc'] = sys.modules['wl_preproc'] = None\n"
             "import wl_xeval.eye_dynamics as b\nimport wl_xeval.blocks as r\n"
             "assert r.BLOCKS['eye_dynamics'] is b.EyeDynamics\n"
             "print(sorted(name for name, module in sys.modules.items()\n"
-            "             if module is not None and name.split('.')[0] in ('wl_preproc', 'matplotlib')))\n")
+            "             if module is not None and name.split('.')[0] in ('wl_xpreproc', 'wl_preproc', 'matplotlib')))\n")
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "[]"

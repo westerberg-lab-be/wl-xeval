@@ -20,7 +20,7 @@ read from the project's own files is marked UNVERIFIED.
 
 ## Lab packages (checkouts, not installed by `pip install -e .`)
 
-- **wl-preproc** — its readers of the rig record and the canonical NWB, pinned at `aa743b5e88369e6bd0a7e622ee4e9ce50ccd27b9` (`wl.yaml`). License: Apache-2.0, as GitHub reports for westerberg-lab-be/wl-preproc, read 2026-12-06.
-- **wl-sync** — imported by wl-preproc's readers; CI installs it alone at the commit wl-preproc's `pyproject.toml` pins. License: Apache-2.0, as GitHub reports for westerberg-lab-be/wl-sync, read 2026-12-06.
+- **wl-xpreproc** (wl-preproc until 2026-12-06) — its readers of the rig record and the canonical NWB, pinned at `6f39f2e4f46e6a9cbd8447ad3924d9afb9626d88` (`wl.yaml`). License: Apache-2.0, as GitHub reports for westerberg-lab-be/wl-xpreproc, read 2026-12-07.
+- **wl-sync** — imported by wl-xpreproc's readers; CI installs it alone at the commit wl-xpreproc's `pyproject.toml` pins. License: Apache-2.0, as GitHub reports for westerberg-lab-be/wl-sync, read 2026-12-06.
 - **wl-xtasks** — each task's analysis declaration. License: Apache-2.0, as GitHub reports, read 2026-12-06.
 - **wl-xcon** — `docs/references/library.bib`, the citation library. License: Apache-2.0; this repository's `LICENSE` is a byte copy of its file (`tests/test_skeleton.py`).

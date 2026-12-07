@@ -52,14 +52,16 @@ third_party:
       Each block's figures, drawn headless (Agg) to PNG in the lab's style.
 
 requires:
-  - name: wl-preproc
-    pinned_at: aa743b5e88369e6bd0a7e622ee4e9ce50ccd27b9
+  - name: wl-xpreproc
+    pinned_at: 6f39f2e4f46e6a9cbd8447ad3924d9afb9626d88
     for: its readers of the rig record and the canonical NWB
     why: >-
       Its readers are imported in exactly one module (`wl_xeval/preproc.py`)
       and tested against the commit pinned here, which CI checks out; a
-      moving reference would let a change in wl-preproc turn this package's
-      results without anything here changing.
+      moving reference would let a change in wl-xpreproc turn this package's
+      results without anything here changing. Pinned at its main after the
+      rename from wl-preproc (2026-12-07), whose readers are the earlier
+      pin's (aa743b5) under the new name.
   - name: wl-xtasks
     for: each task's analysis declaration; each report records the commit read
     why: >-

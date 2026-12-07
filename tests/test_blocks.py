@@ -129,18 +129,18 @@ def test_tables_figures_and_notes_are_checked():
     assert blocks.result_problems(Missing, {"value": 1}) == ["run returned dict, not a BlockResult"]
 
 
-def test_the_public_pieces_import_without_wl_preproc():
+def test_the_public_pieces_import_without_wl_xpreproc():
     """wl-xonline's ask XE4: the live PC holds no wl-preproc. With its import made impossible, the
     session model, the declaration, the blocks, the past, the report and the runner all import, and
     neither wl-preproc nor matplotlib is loaded."""
-    code = ("import sys\nsys.modules['wl_preproc'] = None\n"
+    code = ("import sys\nsys.modules['wl_xpreproc'] = sys.modules['wl_preproc'] = None\n"
             "import wl_xeval.table, wl_xeval.session, wl_xeval.declaration, wl_xeval.blocks, wl_xeval.past, "
             "wl_xeval.report, wl_xeval.runner\n"
             "from wl_xeval.table import Table\nfrom wl_xeval.session import SessionView\n"
             "from wl_xeval.past import Past\nassert Past.empty().sessions() == []\n"
             "assert 'live_stream' in wl_xeval.session.SOURCES\n"
             "print(sorted(name for name, module in sys.modules.items()\n"
-            "             if module is not None and name.split('.')[0] in ('wl_preproc', 'matplotlib')))\n")
+            "             if module is not None and name.split('.')[0] in ('wl_xpreproc', 'wl_preproc', 'matplotlib')))\n")
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "[]"

@@ -51,9 +51,10 @@ wl-xcon's (its `CLAUDE.md`), as they apply to a package that reads records and c
   piece.**
 - **A "not yet" comment is a dated claim about the rest of the lab.** Name what it waits for, so the
   next reader can grep it instead of believing it.
-- **wl-preproc is imported in exactly one module, `wl_xeval/preproc.py`**, whose constant
-  `PREPROC = "wl_preproc"` is the one place the package name is written (ready for its rename to
-  wl-xpreproc). A test holds every other module to it, with the parser.
+- **wl-xpreproc (wl-preproc until 2026-12-06) is imported in exactly one module,
+  `wl_xeval/preproc.py`**, whose constant `PREPROC = "wl_xpreproc"` is the one place the package
+  name is written; the old name, `wl_preproc`, an alias wl-xpreproc keeps for now, is written
+  nowhere. A test holds every other module to it, with the parser.
 - **Read, never recompute, what wl-preproc computes**: saccades from its offline detections, eye
   quality from its tables, unit metrics from its metrics.
 - **No welfare-critical code.** wl-xeval reads records and writes only under its reports root. It

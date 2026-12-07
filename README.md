@@ -19,7 +19,7 @@ python3.13 -m venv .venv
 .venv/bin/python -m pytest -q
 ```
 
-The tests read three neighboring checkouts: `wl-preproc`, `wl-xtasks` and `wl-xcon`, beside this
+The tests read three neighboring checkouts: `wl-xpreproc`, `wl-xtasks` and `wl-xcon`, beside this
 repository or inside it, or wherever `WLXE_PREPROC`, `WLXE_XTASKS` and `WLXE_XCON` point. A missing
 one skips the tests that need it, unless `WLXE_REQUIRE_PREPROC`, `WLXE_REQUIRE_XTASKS` or
 `WLXE_REQUIRE_XCON` is `1`, as CI sets them.

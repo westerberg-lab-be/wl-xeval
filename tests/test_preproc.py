@@ -46,24 +46,31 @@ def _starts_with_preproc(node: ast.AST) -> bool:
     return isinstance(node, ast.Name) and node.id == "PREPROC"
 
 
-def test_only_preproc_imports_wl_preproc():
-    assert preproc.PREPROC == "wl_preproc"
+#: wl-xpreproc's import name, and the old one its alias keeps for one release (wl-xpreproc's
+#: `wl_preproc/__init__.py`, at the pin): neither is written outside `preproc.py`, and the old one
+#: nowhere.
+NAMES = ("wl_xpreproc", "wl_preproc")
+
+
+def test_only_preproc_imports_wl_xpreproc():
+    assert preproc.PREPROC == "wl_xpreproc"
     modules = sorted((ROOT / "wl_xeval").glob("*.py"))
     assert ROOT / "wl_xeval" / "preproc.py" in modules
     for path in modules:
         source = path.read_text(encoding="utf-8")
         tree = ast.parse(source, filename=str(path))
-        named = [name for name in _imports_of(tree) if name.split(".")[0] == "wl_preproc"]
+        named = [name for name in _imports_of(tree) if name.split(".")[0] in NAMES]
         calls = _import_module_calls(tree)
         if path.name == "preproc.py":
-            assert calls, "preproc.py imports wl-preproc's readers through importlib.import_module"
+            assert calls, "preproc.py imports wl-xpreproc's readers through importlib.import_module"
             assert all(call.args and _starts_with_preproc(call.args[0]) for call in calls), \
                 "every import_module in preproc.py names PREPROC + ..."
-            assert source.count('"wl_preproc"') == 1, "PREPROC is the one place the name is written"
+            assert source.count('"wl_xpreproc"') == 1, "PREPROC is the one place the name is written"
+            assert "wl_preproc" not in source, "preproc.py writes the old name, the alias's"
         else:
             assert named == [], f"{path.name} imports {named}"
             assert calls == [], f"{path.name} calls import_module"
-            assert "wl_preproc" not in source, f"{path.name} writes wl-preproc's import name"
+            assert all(name not in source for name in NAMES), f"{path.name} writes wl-xpreproc's import name"
 
 
 def test_open_nwb_refuses_until_a_reader_is_published(tmp_path):
@@ -222,8 +229,8 @@ def _nwb_rows(session_dir: Path, subject: str) -> list[dict]:
     """The four columns as the NWB path gives them: wl-preproc's own `stimuli` and
     `stimulus_objects` rows, built by its NWB writer's `stimulus_rows` from the same record, read
     by `preproc.nwb_array_columns`."""
-    from wl_preproc.events.rigtrials import read_rig_trials
-    from wl_preproc.nwb.stimuli import stimulus_rows
+    from wl_xpreproc.events.rigtrials import read_rig_trials
+    from wl_xpreproc.nwb.stimuli import stimulus_rows
 
     matched = {trial.number: trial for trial in read_rig_trials(session_dir, subject).trials}
     entries, objects, _ = stimulus_rows([{"trial_id": number} for number in matched], matched)

@@ -19,7 +19,8 @@ from matplotlib.text import Text
 from pydantic import ValidationError
 
 from wl_xeval import blocks, preproc, runner, sim
-from wl_xeval.behavior_summary import ANSWERED, CATCH, CORRECT, FAMILIES, BehaviorSummary, group_label
+from wl_xeval.behavior_summary import (ANSWERED, CATCH, CORRECT, FAMILIES, LABEL_BUDGET, BehaviorSummary,
+                                       group_labels)
 from wl_xeval.figures import MAGENTA, polish_problems
 from wl_xeval.past import Past
 from wl_xeval.report import dump
@@ -181,23 +182,25 @@ def test_groups_by_block_type():
               + [SimTrial("correct", block_type="Hard")])
     result = _run(_slice(sim.synthetic_session(trials)))
     assert result.tables["by_group"].rows() == [
-        {"block_type": "Easy", "n": 4, "n_answered": 4, "percent_correct": 0.75},
-        {"block_type": "Hard", "n": 4, "n_answered": 3, "percent_correct": pytest.approx(1 / 3)}]
+        {"block_type": "Easy", "group_label": "Easy", "n": 4, "n_answered": 4, "percent_correct": 0.75},
+        {"block_type": "Hard", "group_label": "Hard", "n": 4, "n_answered": 3, "percent_correct": pytest.approx(1 / 3)}]
     by_two = _run(_slice(sim.synthetic_session(trials)), by=("block_type", "outcome")).tables["by_group"].rows()
-    assert by_two[0] == {"block_type": "Easy", "outcome": "correct", "n": 3, "n_answered": 3, "percent_correct": 1.0}
-    assert {"block_type": "Hard", "outcome": "no_fixation", "n": 1, "n_answered": 0,
-            "percent_correct": None} in by_two
+    assert by_two[0] == {"block_type": "Easy", "outcome": "correct", "group_label": "Easy, correct", "n": 3,
+                         "n_answered": 3, "percent_correct": 1.0}
+    assert {"block_type": "Hard", "outcome": "no_fixation", "group_label": "Hard, no_fixation", "n": 1,
+            "n_answered": 0, "percent_correct": None} in by_two
     whole = _run(_slice(sim.synthetic_session(trials)), by=()).tables["by_group"].rows()
-    assert whole == [{"n": 8, "n_answered": 7, "percent_correct": pytest.approx(4 / 7)}]
+    assert whole == [{"group_label": "all trials", "n": 8, "n_answered": 7, "percent_correct": pytest.approx(4 / 7)}]
 
 
 def test_a_by_column_the_trials_lack_is_named_and_left_out():
     result = _run(_synthetic(["correct", "wrong_target"]), by=("block_type", "nonesuch"))
     assert result.tables["by_group"].rows() == [
-        {"block_type": "Main", "n": 2, "n_answered": 2, "percent_correct": 0.5}]
+        {"block_type": "Main", "group_label": "Main", "n": 2, "n_answered": 2, "percent_correct": 0.5}]
     assert result.notes == ("by: the trials have no column or setting 'nonesuch', so it is left out of the groups",)
     result = _run(_synthetic(["correct"]), by=("nonesuch", "other"))
-    assert result.tables["by_group"].rows() == [{"n": 1, "n_answered": 1, "percent_correct": 1.0}]
+    assert result.tables["by_group"].rows() == [{"group_label": "all trials", "n": 1, "n_answered": 1,
+                                                  "percent_correct": 1.0}]
     assert len(result.notes) == 2
 
 
@@ -334,11 +337,104 @@ def test_the_outcome_bars_stack_to_each_group_s_share():
     assert [math.fsum(values) for values in widths.values()] == [pytest.approx(1.0)]
 
 
-def test_a_group_is_labeled_by_its_key():
-    assert group_label(("Alone",)) == "Alone"
-    assert group_label(("Hard", 3.0, None)) == "Hard, 3, none"
-    assert group_label((0.5,)) == "0.5"
-    assert group_label(()) == "all trials"
+def test_a_scalar_key_is_shown_as_it_is():
+    assert group_labels([("Alone",)]) == ["Alone"]
+    assert group_labels([("Hard", 3.0, None), ("Hard", 4.0, 0.5)]) == ["Hard, 3, none", "Hard, 4, 0.5"]
+    assert group_labels([()]) == ["all trials"]
+    assert group_labels([]) == []
+
+
+def _p(name):
+    return {"class": "P", "fields": {"name": name}}
+
+
+def disc(color, *, size=None, fraction=None):
+    """A pop-out target as wl-xcon's record writes it (`declarations.canonical`, held as a trial
+    column holds a setting's object: its JSON text with sorted keys): a Disc with a color-set
+    light, its size and fractions settings, as `popout_search`'s `ODD` declares them."""
+    light = {"class": "ColorSetLight", "fields": {"color": color, "colorset": "isohue",
+                                                  "fraction": _p("target_fraction") if fraction is None else fraction,
+                                                  "luminance": _p("color_luminance"), "saturation": 1.0}}
+    return json.dumps({"class": "Disc", "fields": {"color": light, "contrast": None,
+                                                   "size": _p("disc_size") if size is None else size}},
+                      sort_keys=True, default=str)
+
+
+def test_a_disc_is_labeled_by_its_declared_color_name():
+    """XE-008: the pop-out's `odd_color` groups as "blue" and "red", never as a Disc's JSON."""
+    assert group_labels([("Alone", 1, disc("blue")), ("Alone", 1, disc("red")), ("Crowd", 6, disc("blue"))]) == [
+        "Alone, 1, blue", "Alone, 1, red", "Crowd, 6, blue"]
+    assert group_labels([(disc("green"),)]) == ["green"]
+
+
+def test_a_structure_adds_only_the_fields_that_tell_its_groups_apart():
+    assert group_labels([(disc("blue"),), (disc("blue", size=2.0),)]) == [
+        "blue / size disc_size", "blue / size 2"]
+    # A color-set light's name does not say its fraction, so a fraction that differs is shown too.
+    assert group_labels([(disc("blue"),), (disc("red", fraction=0.25),)]) == [
+        "blue / fraction target_fraction", "red / fraction 0.25"]
+    assert group_labels([(json.dumps({"k": 1, "j": 3}),), (json.dumps({"k": 2, "j": 3}),)]) == ["k 1", "k 2"]
+    looks = [json.dumps({"class": kind, "fields": {"inner": 1.0}}) for kind in ("Annulus", "Square")]
+    assert group_labels([(look,) for look in looks]) == ["Ring", "Square"]
+    # Nothing tells a lone one apart: its kind, else its every field.
+    assert group_labels([(json.dumps({"class": "Square", "fields": {"size": 1.0}}),)]) == ["Square"]
+    assert group_labels([(json.dumps({"k": 1, "j": 3}),)]) == ["j 3 / k 1"]
+
+
+def test_a_color_with_no_name_is_its_srgb_swatch():
+    """As wl-xcon's `photometry.srgb_hex` draws it (computed there, 2026-12-07): a gray at 15 and
+    40 cd/m², an sRGB red primary at full, and a light of x 0.2, y 0.3 at 10 cd/m²."""
+    def lit(color):
+        return json.dumps({"class": "Disc", "fields": {"color": color, "size": 1.0}})
+
+    grays = [lit({"class": "Gray", "fields": {"cd_m2": cd}}) for cd in (15.0, 40)]
+    assert group_labels([(gray,) for gray in grays]) == ["#787878", "#bcbcbc"]
+    lights = [lit({"class": "xyY", "fields": {"x": x, "y": y, "Y": big_y}})
+              for x, y, big_y in ((0.64, 0.33, 0.2126 * 80.0), (0.2, 0.3, 10.0))]
+    assert group_labels([(light,) for light in lights]) == ["#ff0000", "#00707b"]
+    # No light by itself (a cone contrast) or one still a setting: by the fields that differ.
+    cone = [lit({"class": "DKL", "fields": {"lum": 0.0, "l_m": l_m, "s_lm": 0.0}}) for l_m in (0.1, -0.1)]
+    assert group_labels([(item,) for item in cone]) == ["l_m 0.1", "l_m -0.1"]
+    named = [lit({"class": "Gray", "fields": {"cd_m2": _p(name)}}) for name in ("dim", "bright")]
+    assert group_labels([(item,) for item in named]) == ["cd_m2 dim", "cd_m2 bright"]
+
+
+def test_a_label_is_never_longer_than_the_budget_and_never_repeats():
+    long = [("x" * 50,), ("x" * 50 + "y",), ("Short",)]
+    assert group_labels(long) == ["x" * 27 + "… [1]", "x" * 27 + "… [2]", "Short"]
+    assert group_labels([("a",), ("a",), ("b",)]) == ["a [1]", "a [2]", "b"]
+    # A number that would meet another label: those it would meet are numbered by their place instead.
+    assert group_labels([("a",), ("a",), ("a [1]",)]) == ["a [1]", "a [2]", "a [1] [3]"]
+    # Parts each too short to cut are cut as a whole.
+    assert group_labels([("abcdef",) * 8]) == ["abcdef, abcdef, abcdef, abcdef,…"]
+    # The longest part is cut first, so a long stage name leaves the color in its label.
+    stage = "A very long stage name that will not fit anywhere"
+    assert group_labels([(stage, disc("blue")), (stage, disc("red")), (stage + " else", disc("blue"))]) == [
+        "A very long stage nam…, blue [1]", "A very long stage name tha…, red", "A very long stage nam…, blue [2]"]
+    many = [(disc(color, size=size), "stage " * 9, n) for color in ("blue", "red") for size in (1.0, 2.0)
+            for n in (4, 4.0, "4")]
+    labels = group_labels(many)
+    assert max(map(len, labels)) <= LABEL_BUDGET == 32
+    assert len(set(labels)) == len(labels)
+
+
+def test_a_grouped_table_keeps_the_whole_value_beside_the_label():
+    view = sim.synthetic_session([SimTrial("correct", settings={"odd_color": json.loads(disc(color))})
+                                  for color in ("red", "blue", "red")])
+    result = _run(_slice(view), by=("odd_color",))
+    rows = result.tables["by_group"].rows()
+    assert [(row["group_label"], json.loads(row["setting_odd_color"])) for row in rows] == [
+        ("blue", json.loads(disc("blue"))), ("red", json.loads(disc("red")))]
+    (ax,) = result.figures[0].figure.get_axes()
+    assert [text.get_text() for text in ax.get_yticklabels()] == ["blue (n = 1)", "red (n = 2)"]
+
+
+def test_the_popout_record_groups_by_its_target_s_color(preproc_root):
+    """The pop-out reference record, read as a session is: its `odd_color` is a Disc each trial."""
+    result = _run(_slice(_read(POPOUT)), by=("block_type", "odd_color"))
+    labels = [row["group_label"] for row in result.tables["by_group"].rows()]
+    assert labels == ["Alone, blue", "Alone, red"]
+    assert all('"class": "Disc"' in row["setting_odd_color"] for row in result.tables["by_group"].rows())
 
 
 def _bars(task, **settings):

@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from pydantic import BaseModel, ConfigDict
 
-from wl_xeval.behavior_summary import (ANSWERED, CORRECT, counts, fraction, group_label, outcome_order,
+from wl_xeval.behavior_summary import (ANSWERED, CORRECT, counts, fraction, group_labels, outcome_order,
                                        present_columns)
 from wl_xeval.blocks import BlockResult, Figure, Metric
 from wl_xeval.table import Table, natural, plain
@@ -90,13 +90,15 @@ class OutcomeGrid:
         outcomes = np.asarray(trials["outcome"], dtype=object)
         order = outcome_order(outcomes)
         cells = []
-        for key, rows in trials.groups(kept):
+        groups = trials.groups(kept)
+        for (key, rows), text in zip(groups, group_labels([key for key, _ in groups]), strict=True):
             ended = np.asarray(rows["outcome"], dtype=object)
             answered, correct = counts(ended, settings.correct, settings.answered)
             cells.append({**{name: key_part(part, whole[name]) for name, part in zip(kept, key, strict=True)},
-                          "n": len(rows), **{f"n_{outcome}": int((ended == outcome).sum()) for outcome in order},
+                          "group_label": text, "n": len(rows),
+                          **{f"n_{outcome}": int((ended == outcome).sum()) for outcome in order},
                           "n_answered": answered, "percent_correct": fraction(correct, answered)})
-        columns = (*kept, "n", *(f"n_{outcome}" for outcome in order), "n_answered", "percent_correct")
+        columns = (*kept, "group_label", "n", *(f"n_{outcome}" for outcome in order), "n_answered", "percent_correct")
         table = Table({name: object_column([cell[name] for cell in cells]) if name in kept else
                        [cell[name] for cell in cells] for name in columns})
         return BlockResult(metrics={"n_trials": len(trials), "n_cells": len(cells)}, tables={"cells": table},
@@ -132,8 +134,8 @@ def _grid(cells: list[dict], kept: tuple[str, ...]) -> Figure:
     down = kept[:-1] if across else kept
     columns = sorted({cell[across] for cell in cells}, key=_missing_last) if across else [None]
     rows = list(dict.fromkeys(tuple(cell[name] for name in down) for cell in cells))
-    column_labels = [group_label((value,)) for value in columns] if across else []
-    row_labels = [group_label(key) for key in rows]
+    column_labels = group_labels([(value,) for value in columns]) if across else []
+    row_labels = group_labels(rows)
     turned = max((len(text) for text in column_labels), default=0) > 6
     label_in = 0.06 * max((len(text) for text in row_labels), default=0)
     width = max(3.4, 1.9 + label_in + 0.62 * len(columns))

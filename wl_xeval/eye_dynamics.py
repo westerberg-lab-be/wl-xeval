@@ -54,7 +54,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from wl_xeval.behavior_summary import group_label, in_trial_order, present_columns
+from wl_xeval.behavior_summary import group_labels, in_trial_order, present_columns
 from wl_xeval.blocks import BlockResult, Figure, Metric, Skip
 from wl_xeval.outcome_grid import key_part, object_column, whole_numbers
 from wl_xeval.reaction_times import TRACE_EYES, UNSEEN, first_at_or_after
@@ -212,6 +212,7 @@ class EyeDynamics:
         keys = Table({**{name: object_column([key_part(value, whole[name]) for value in trials[name]])
                          for name in kept}, "row": np.arange(len(ids))})
         groups = keys.groups(kept)
+        labels = group_labels([key for key, _ in groups])
 
         name0 = next(iter(epochs))
         first = epochs[name0]
@@ -228,10 +229,10 @@ class EyeDynamics:
         }
 
         rate_rows, pupil_rows = [], []
-        for key, rows in groups:
+        for (key, rows), text in zip(groups, labels, strict=True):
             members = np.zeros(len(ids), dtype=bool)
             members[np.asarray(rows["row"], dtype=int)] = True
-            named = dict(zip(kept, key, strict=True))
+            named = {**dict(zip(kept, key, strict=True)), "group_label": text}
             for name, held in epochs.items():
                 measured = held["measured"] & members
                 n = int(measured.sum())
@@ -251,15 +252,15 @@ class EyeDynamics:
                                        "median_pupil": float(np.median(values)) if values.size else None,
                                        "n_change": int(change.size),
                                        "median_change": float(np.median(change)) if change.size else None})
-        rate_columns = (*kept, "epoch", "n_trials", "n_epoch_trials", "no_code", "eye_lost", "n_microsaccades",
-                        "rate_hz", "amplitude_median_deg")
-        pupil_columns = (*kept, "epoch", "n", "median_pupil", "n_change", "median_change")
+        rate_columns = (*kept, "group_label", "epoch", "n_trials", "n_epoch_trials", "no_code", "eye_lost",
+                        "n_microsaccades", "rate_hz", "amplitude_median_deg")
+        pupil_columns = (*kept, "group_label", "epoch", "n", "median_pupil", "n_change", "median_change")
         tables = {"rates_by_group": _table(rate_rows, rate_columns, (*kept, "epoch")),
                   "pupil_by_group": _table(pupil_rows, pupil_columns, (*kept, "epoch"))}
 
-        figures = (_rate_figure(groups, kept, epochs),
+        figures = (_rate_figure(groups, labels, kept, epochs),
                    _main_sequence(task, settings),
-                   _course_figure(task, settings, groups, kept, epochs, pupil))
+                   _course_figure(task, settings, groups, labels, kept, epochs, pupil))
         return BlockResult(metrics=metrics, tables=tables, figures=figures, notes=tuple(notes))
 
 
@@ -452,9 +453,9 @@ def _blink_rate(task: TaskSlice, choice: str) -> tuple[float | None, list[str]]:
 
 # --- The figures -------------------------------------------------------------------------------------------------
 
-def _shown(key: tuple) -> str:
-    """A group's key as a figure shows it: its words, no underscore, the first letter capital."""
-    text = group_label(key).replace("_", " ")
+def _shown(label: str) -> str:
+    """A group's label (`group_labels`) as a figure shows it: no underscore, the first letter capital."""
+    text = label.replace("_", " ")
     return text[:1].upper() + text[1:]
 
 
@@ -464,18 +465,19 @@ def _by_title(kept: Sequence[str]) -> str:
     return f"by {names(kept)}" if kept else "all trials"
 
 
-def _rate_figure(groups: list[tuple[tuple, Table]], kept: tuple[str, ...], epochs: Mapping[str, Mapping]) -> Figure:
+def _rate_figure(groups: list[tuple[tuple, Table]], labels: Sequence[str], kept: tuple[str, ...],
+                 epochs: Mapping[str, Mapping]) -> Figure:
     """One row a group and epoch, top to bottom: each measured trial's own rate as a dot, in the
     epoch's color, and the mean as a short upright line with its 95% interval across it."""
     from wl_xeval.figures import SERIES_ON_PAPER, new_figure, no_data, phrase
 
     rows = []
-    for key, members in groups:
+    for (_, members), label in zip(groups, labels, strict=True):
         index = np.asarray(members["row"], dtype=int)
         for place, (name, held) in enumerate(epochs.items()):
             measured = index[held["measured"][index]]
             rates = held["counts"][measured] / held["epoch"].length_s
-            rows.append((f"{_shown(key)}: {phrase(name)} (n = {rates.size})", place, rates))
+            rows.append((f"{_shown(label)}: {phrase(name)} (n = {rates.size})", place, rates))
     longest = max((len(text) for text, _, _ in rows), default=0)
     fig = new_figure(max(5.0, 3.4 + 0.06 * longest), 1.6 + 0.26 * max(1, len(rows)))
     ax = fig.add_subplot()
@@ -607,8 +609,8 @@ def _course(pupil: Mapping, align: np.ndarray, low: float, high: float, rows: np
     return np.round(out, 9)
 
 
-def _course_figure(task: TaskSlice, settings: BaseModel, groups: list[tuple[tuple, Table]], kept: tuple[str, ...],
-                   epochs: Mapping[str, Mapping], pupil: Mapping) -> Figure:
+def _course_figure(task: TaskSlice, settings: BaseModel, groups: list[tuple[tuple, Table]], labels: Sequence[str],
+                   kept: tuple[str, ...], epochs: Mapping[str, Mapping], pupil: Mapping) -> Figure:
     """The pupil over time from the first epoch's code, a group's mean as a line and its standard
     error as a band, from the earliest start to the latest stop of the epochs sharing that code."""
     from wl_xeval.figures import HAIRLINE, SERIES_ON_PAPER, new_figure, no_data, phrase
@@ -620,13 +622,13 @@ def _course_figure(task: TaskSlice, settings: BaseModel, groups: list[tuple[tupl
     title = f"Pupil over time, {_by_title(kept)}"
     lines = []
     if pupil["values"] is not None:
-        for key, members in groups:
+        for (_, members), label in zip(groups, labels, strict=True):
             index = np.asarray(members["row"], dtype=int)
             course = _course(pupil, first["align"], low, high, index[np.isfinite(first["align"][index])])
             course = course[np.any(np.isfinite(course), axis=1)] if len(course) else course
             if len(course):
-                lines.append((key, course))
-    longest = max((len(_shown(key)) for key, _ in lines), default=0)
+                lines.append((label, course))
+    longest = max((len(_shown(label)) for label, _ in lines), default=0)
     fig = new_figure(max(5.6, 4.4 + 0.06 * longest), max(2.8, 1.4 + 0.17 * (len(lines) + 1)))
     ax = fig.add_subplot()
     ax.set_title(title)
@@ -636,7 +638,7 @@ def _course_figure(task: TaskSlice, settings: BaseModel, groups: list[tuple[tupl
         return Figure(name="pupil_time_course", title=title, figure=fig,
                       alt=f"No pupil over time: {said}.")
     centers = (low + COURSE_BIN_S * (np.arange(lines[0][1].shape[1]) + 0.5)) * _MS
-    for place, (key, course) in enumerate(lines):
+    for place, (label, course) in enumerate(lines):
         color = SERIES_ON_PAPER[place % len(SERIES_ON_PAPER)]
         dashes = _DASHES[(place // len(SERIES_ON_PAPER)) % len(_DASHES)]
         n = np.isfinite(course).sum(axis=0)
@@ -647,7 +649,7 @@ def _course_figure(task: TaskSlice, settings: BaseModel, groups: list[tuple[tupl
         # The lab's uncertainty band: the mean's 95% interval in its line's color at `BAND_OPACITY`, no
         # outline (wl-style's BRAND.md section 4).
         ax.fill_between(centers, mean - half, mean + half, color=color, alpha=BAND_OPACITY, linewidth=0)
-        ax.plot(centers, mean, color=color, linestyle=dashes, label=f"{_shown(key)} (n = {len(course)})")
+        ax.plot(centers, mean, color=color, linestyle=dashes, label=f"{_shown(label)} (n = {len(course)})")
     ax.axvline(0.0, color=HAIRLINE, linewidth=0.8, linestyle=(0, (2.0, 2.0)))
     ax.set_xlim(low * _MS, high * _MS)
     ax.set_xlabel(f"Time from code {code} (ms)\nline: the mean; band: its 95% interval")

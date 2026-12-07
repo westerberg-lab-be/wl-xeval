@@ -46,12 +46,27 @@ trials' own column, else the setting's `setting_<name>`, else its conditions' co
 (`session.key_column`). **A key found nowhere is left out of the groups, and a note says so**,
 rather than failing the block (the PI, 2026-10-11: warn, refuse rarely).
 
+**A group is labeled briefly, never by its whole value** (XE-008; `group_labels`, which every block
+that groups shares). A setting whose value is a structure (the pop-out's `odd_color`, a Disc, held as
+its JSON text) would otherwise label its group with that whole text. The rule:
+- a scalar part of the key is shown as it is (whole numbers without a point, a missing one "none");
+- a structure is shown by the fields that tell it apart from the other groups' values at that part
+  of the key, and **a color always by a word**: a color-set light by its declared color name
+  (`blue`), a gray or a CIE xyY light by its swatch on the sRGB standard, `#rrggbb` (wl-xcon's
+  `photometry.srgb_hex`: an 80 cd/m² white, approximate on any panel; a label, not a measurement);
+- a label never exceeds `LABEL_BUDGET` characters (cut with "…"), and two groups never share one
+  (each of those that would is numbered, "[1]", "[2]").
+Each grouped table keeps the key's full value in its key columns and the label beside them, as
+`group_label`, so a reader that needs the whole value still has it.
+
 **Importing this module loads no matplotlib** (wl-xonline's ask XE4: `blocks` imports it to
 register it): the figures are drawn by functions that import `figures` when they are called.
 """
 
 from __future__ import annotations
 
+import json
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
@@ -68,7 +83,7 @@ if TYPE_CHECKING:
 
 __all__ = ["FAMILIES", "FAMILY_ORDER", "OTHER", "CORRECT", "ANSWERED", "CATCH", "SHARES", "BehaviorSummary",
            "family_of", "outcome_order", "fraction", "counts", "present_columns", "in_trial_order",
-           "group_label"]
+           "LABEL_BUDGET", "value_text", "part_labels", "group_labels"]
 
 #: wl-xcon's families, in the order its `Family` enum lists them.
 FAMILY_ORDER = ("target", "distractor", "withhold", "no engagement", "breaks", "rig")
@@ -151,19 +166,223 @@ def in_trial_order(trials: Table) -> Table:
     return Table({name: trials[name][order] for name in trials.columns})
 
 
-def group_label(key: tuple) -> str:
-    """A group's key as text: its parts joined, a missing part written "none", whole numbers
-    without a point."""
-    parts = []
-    for part in key:
-        part = plain(part)
-        if part is None:
-            parts.append("none")
-        elif isinstance(part, float) and part.is_integer():
-            parts.append(str(int(part)))
-        else:
-            parts.append(str(part))
-    return ", ".join(parts) if parts else "all trials"
+#: **The most characters a group's label holds** (XE-008), its key's parts together: room for a
+#: stage, a count and a color ("Crowd, 6, blue") many times over, and short enough that a figure's
+#: tick labels and legend entries stay beside their axes. An engineering default.
+LABEL_BUDGET = 32
+#: Between a structure's words in its label.
+_BETWEEN = " / "
+#: What people call a look of a class whose name is not their word (wl-xcon's `task.KIND_WORDS`;
+#: the PI, 2026-11-20, "ring" everywhere, not "Annulus").
+_KIND_WORDS = {"Annulus": "Ring"}
+#: The sRGB standard's primaries (IEC 61966-2-1), its white D65 at `_SRGB_WHITE_CD_M2`, as wl-xcon's
+#: `photometry.SRGB` holds them, so a label's swatch is the one the console shows for that light.
+_SRGB_PRIMARIES = ((0.64, 0.33), (0.30, 0.60), (0.15, 0.06))
+_D65 = (0.3127, 0.3290)
+_SRGB_WHITE_CD_M2 = 80.0
+
+
+def value_text(value: object) -> str:
+    """One value as text: a missing one "none", a whole number without a point, anything else as
+    `str` writes it (a structure held as JSON, its whole text)."""
+    value = plain(value)
+    if value is None:
+        return "none"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def _structure(value: object) -> dict | list | None:
+    """`value` as a structure: a dict or a list, or one held as its JSON text (as a trial column
+    holds a setting's object, `session._as_held`); None for any other value."""
+    value = plain(value)
+    if isinstance(value, str) and value[:1] in ("{", "["):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    return value if isinstance(value, (dict, list)) else None
+
+
+def _number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _srgb_hex(x: float, y: float, luminance: float) -> str | None:
+    """**A light of chromaticity (x, y) at `luminance` cd/m² as a swatch on the sRGB standard**,
+    `#rrggbb`, computed as wl-xcon's `photometry.srgb_hex` computes it: its weights on the
+    standard's primaries, whose full drive is D65 at 80 cd/m², each clipped to [0, 1] and encoded
+    by the sRGB curve to 8 bits. None for a chromaticity with no light (y at 0)."""
+    if not y > 0.0:
+        return None
+
+    def xyz(cx: float, cy: float, big_y: float) -> np.ndarray:
+        return np.array([cx * big_y / cy, big_y, (1.0 - cx - cy) * big_y / cy])
+
+    unit = np.column_stack([xyz(px, py, 1.0) for px, py in _SRGB_PRIMARIES])
+    primaries = unit * np.linalg.solve(unit, xyz(*_D65, _SRGB_WHITE_CD_M2))
+    levels = []
+    for weight in np.linalg.solve(primaries, xyz(x, y, luminance)):
+        weight = min(max(float(weight), 0.0), 1.0)
+        level = 12.92 * weight if weight <= 0.0031308 else 1.055 * weight ** (1.0 / 2.4) - 0.055
+        levels.append(min(max(round(level * 255.0), 0), 255))
+    return "#" + "".join(f"{level:02x}" for level in levels)
+
+
+def _color_word(kind: str, fields: Mapping[str, object]) -> str | None:
+    """A color's word, as wl-xcon's record writes the color (`{"class": ..., "fields": ...}`): a
+    color-set light by its declared color name; a gray, or a CIE xyY light, whose numbers are all
+    given, by its sRGB swatch. None for any other color (a cone contrast names no light by itself)
+    or one whose numbers are settings. **A gray is known by its one field**, `cd_m2` (wl-xcon's
+    `photometry.Gray`, which has no other): its class's name, written here, is a color word that
+    matplotlib reads, which `tests/test_skeleton.py` keeps out of this package."""
+    if kind == "ColorSetLight" and isinstance(fields.get("color"), str):
+        return fields["color"]
+    if set(fields) == {"cd_m2"} and _number(fields["cd_m2"]):
+        return _srgb_hex(*_D65, float(fields["cd_m2"]))
+    if kind == "xyY" and all(_number(fields.get(name)) for name in ("x", "y", "Y")):
+        return _srgb_hex(float(fields["x"]), float(fields["y"]), float(fields["Y"]))
+    return None
+
+
+def _leaves(node: object, path: tuple[str, ...], leaves: dict, colors: dict) -> None:
+    """Walk a structure as wl-xcon's record writes a declaration: each scalar into `leaves` by its
+    path of field names; a class by its kind, at its path with "" added (`_KIND_WORDS`); a setting
+    (`P`) as its name; and each color with a word (`_color_word`) into `colors` in its fields'
+    place: a color-set light keeps its other fields (fraction, luminance) as leaves, since its
+    name alone does not say them; a swatch says all of its light."""
+    if isinstance(node, dict):
+        kind, fields = node.get("class"), node.get("fields")
+        if isinstance(kind, str) and isinstance(fields, dict) and len(node) == 2:
+            if kind == "P":
+                leaves[path] = fields.get("name")
+                return
+            word = _color_word(kind, fields)
+            if word is None:
+                leaves[(*path, "")] = _KIND_WORDS.get(kind, kind)
+            else:
+                colors[path] = word
+                if kind != "ColorSetLight":
+                    return
+                fields = {name: item for name, item in fields.items() if name != "color"}
+            node = fields
+        for name, item in node.items():
+            _leaves(item, (*path, str(name)), leaves, colors)
+    elif isinstance(node, list):
+        for index, item in enumerate(node):
+            _leaves(item, (*path, f"[{index}]"), leaves, colors)
+    else:
+        leaves[path] = node
+
+
+def _leaf_text(value: object) -> str:
+    """A field's value inside a structure: a number briefly (`g`), anything else as `value_text`."""
+    if _number(value) and not float(value).is_integer():
+        return f"{value:g}"
+    return value_text(value)
+
+
+def _field_words(paths: Sequence[tuple[str, ...]], leaves: Mapping) -> list[str]:
+    """Each field at `paths` as "name value" (a class as its kind alone), named by its last field
+    name and its index ("ring[0]"), or by its whole path where two shown fields share that."""
+    def short(path: tuple[str, ...]) -> str:
+        named = [part for part in path if part]
+        last = len(named) - 1
+        while last > 0 and named[last].startswith("["):
+            last -= 1
+        return "".join(named[last:]) if named else ""
+
+    shorts = Counter(short(path) for path in paths)
+    words = []
+    for path in paths:
+        if path[-1:] == ("",):
+            words.append(str(leaves[path]))
+            continue
+        name = short(path) if shorts[short(path)] == 1 else ".".join(part for part in path if part)
+        words.append(f"{name} {_leaf_text(leaves[path])}".strip())
+    return words
+
+
+def part_labels(values: Sequence[object]) -> list[str]:
+    """**Each of `values`, one part of the groups' keys, as its label among the others**
+    (XE-008): a scalar as it is (`value_text`); a structure by its colors' words, then the fields
+    whose values differ among the structures here, in their order; one that no field tells apart
+    by its kind, else by every field. Not yet cut to `LABEL_BUDGET` (`group_labels` cuts)."""
+    walked = []
+    for value in values:
+        found = _structure(value)
+        if found is None:
+            walked.append(None)
+            continue
+        leaves, colors = {}, {}
+        _leaves(found, (), leaves, colors)
+        walked.append((leaves, colors))
+    present = [item[0] for item in walked if item is not None]
+    paths = sorted({path for leaves in present for path in leaves})
+    # Told apart by type too (1 is not true), and a field one structure lacks differs from any value.
+    differ = [path for path in paths
+              if len({json.dumps(leaves[path]) if path in leaves else None for leaves in present}) > 1]
+    labels = []
+    for value, item in zip(values, walked, strict=True):
+        if item is None:
+            labels.append(value_text(value))
+            continue
+        leaves, colors = item
+        words = [colors[path] for path in sorted(colors)]
+        words += _field_words([path for path in differ if path in leaves], leaves)
+        if not words:
+            kind = [path for path in leaves if path == ("",)]
+            words = _field_words(kind or sorted(leaves), leaves) or ["empty"]
+        labels.append(_BETWEEN.join(words))
+    return labels
+
+
+def _cut(text: str, budget: int) -> str:
+    """`text` within `budget` characters, cut with "…" where it is longer."""
+    return text if len(text) <= budget else text[:budget - 1].rstrip() + "…"
+
+
+#: The fewest characters a part of a key is cut to while another part is longer.
+_LEAST_PART = 6
+
+
+def _joined(parts: Sequence[str], budget: int) -> str:
+    """A key's parts joined within `budget`: **the longest part is cut first**, to no fewer than
+    `_LEAST_PART` characters, so a long stage name does not push a short color out of its label;
+    the whole is cut only where that is not enough. "all trials" for no parts."""
+    parts = list(parts)
+    while len(", ".join(parts)) > budget:
+        longest = max(range(len(parts)), key=lambda place: len(parts[place]))
+        if len(parts[longest]) <= _LEAST_PART:
+            break
+        over = len(", ".join(parts)) - budget
+        parts[longest] = _cut(parts[longest], max(len(parts[longest]) - over, _LEAST_PART))
+    return _cut(", ".join(parts), budget) if parts else "all trials"
+
+
+def group_labels(keys: Sequence[tuple]) -> list[str]:
+    """**Each group's label, among the groups `keys` names** (XE-008; the module's docstring): its
+    key's parts as `part_labels` shows each among the other groups', joined (`_joined`); "all
+    trials" for a key of no parts. **Never longer than `LABEL_BUDGET`, and never two alike**: the
+    labels that would be alike are numbered in the groups' order ("blue [1]", "blue [2]"), their
+    parts cut to keep the number; any still alike then by their places, and failing that every
+    label by its place, which no two share."""
+    width = max((len(key) for key in keys), default=0)
+    columns = [part_labels([key[place] if place < len(key) else None for key in keys]) for place in range(width)]
+    parts = [[column[row] for column in columns[:len(key)]] for row, key in enumerate(keys)]
+    labels = [_joined(row_parts, LABEL_BUDGET) for row_parts in parts]
+    for attempt in range(3):
+        repeated = Counter(labels)
+        if all(count == 1 for count in repeated.values()):
+            break
+        numbered: Counter = Counter()
+        for row, text in enumerate(list(labels)):
+            if repeated[text] > 1 or attempt == 2:
+                numbered[text] += 1
+                suffix = f" [{numbered[text] if attempt == 0 else row + 1}]"
+                labels[row] = _joined(parts[row], LABEL_BUDGET - len(suffix)) + suffix
+    return labels
 
 
 def counts(outcomes: np.ndarray, correct: Sequence[str], answered: Sequence[str]) -> tuple[int, int]:
@@ -248,13 +467,14 @@ class BehaviorSummary:
 
         trials, kept, notes = present_columns(trials, settings.by, task.session.conditions)
         groups = trials.groups(kept)
+        labels = group_labels([key for key, _ in groups])
         group_rows = []
-        for key, rows in groups:
+        for (key, rows), text in zip(groups, labels, strict=True):
             answered, correct = counts(np.asarray(rows["outcome"], dtype=object), settings.correct,
                                         settings.answered)
-            group_rows.append({**dict(zip(kept, key, strict=True)), "n": len(rows), "n_answered": answered,
-                               "percent_correct": fraction(correct, answered)})
-        by_group = Table.from_rows(group_rows, columns=(*kept, "n", "n_answered", "percent_correct"))
+            group_rows.append({**dict(zip(kept, key, strict=True)), "group_label": text, "n": len(rows),
+                               "n_answered": answered, "percent_correct": fraction(correct, answered)})
+        by_group = Table.from_rows(group_rows, columns=(*kept, "group_label", "n", "n_answered", "percent_correct"))
 
         bin_rows = []
         for start in range(0, n_trials, settings.bin_trials):
@@ -266,7 +486,8 @@ class BehaviorSummary:
 
         numbers = trials["trial_id"]
         first, last = (int(numbers[0]), int(numbers[-1])) if n_trials else (None, None)
-        figures = (_outcome_bars(groups, kept, order), _over_session(bin_rows, settings.bin_trials, first, last))
+        figures = (_outcome_bars(groups, labels, kept, order),
+                   _over_session(bin_rows, settings.bin_trials, first, last))
         return BlockResult(metrics=metrics,
                            tables={"by_outcome": by_outcome, "by_group": by_group, "over_session": over_session},
                            figures=figures, notes=notes)
@@ -289,9 +510,11 @@ def _style(order: Sequence[str]) -> dict[str, tuple[str, str]]:
     return style
 
 
-def _outcome_bars(groups: list[tuple[tuple, Table]], kept: tuple[str, ...], order: Sequence[str]) -> Figure:
+def _outcome_bars(groups: list[tuple[tuple, Table]], labels: Sequence[str], kept: tuple[str, ...],
+                  order: Sequence[str]) -> Figure:
     """One horizontal bar a group, top to bottom, stacked by outcome, each segment its share of the
-    group's trials. Horizontal, so a group's label is never turned or crowded by its neighbors'."""
+    group's trials, the group named by its label (`group_labels`). Horizontal, so a group's label is
+    never turned or crowded by its neighbors'."""
     from wl_xeval.figures import PAPER, label, names, new_figure, no_data
 
     # Tall enough for a bar a group and for the legend's entries, one under the other; with more
@@ -313,7 +536,7 @@ def _outcome_bars(groups: list[tuple[tuple, Table]], kept: tuple[str, ...], orde
             ax.barh(positions, shares, 0.62, left=lefts, color=color, hatch=hatch or None, edgecolor=PAPER,
                     linewidth=0.4, label=label(outcome))
             lefts += shares
-        ax.set_yticks(positions, [f"{group_label(key)} (n = {len(rows)})" for key, rows in groups])
+        ax.set_yticks(positions, [f"{text} (n = {len(rows)})" for text, (_, rows) in zip(labels, groups, strict=True)])
         ax.set_ylim(max(len(groups), rows_tall) - 0.4, -0.6)
         ax.set_xlim(0.0, 1.0)
         ax.set_xlabel("Share of trials")

@@ -21,6 +21,7 @@ from matplotlib.text import Text
 from pydantic import ValidationError
 
 from wl_xeval import blocks, preproc, runner, sim
+from wl_xeval.behavior_summary import LABEL_BUDGET
 from wl_xeval.figures import MAGENTA, NAVY, polish_problems
 from wl_xeval.past import Past
 from wl_xeval.reaction_times import PERCENTILE_METHOD, ReactionTimes
@@ -294,8 +295,8 @@ def test_percentiles_by_group():
     assert a["mean"] == pytest.approx(0.3)
     assert (b["block_type"], b["n_considered"], b["n"], b["p50"], b["mean"]) == (
         "B", 4, 3, pytest.approx(0.25), pytest.approx(0.35))
-    assert list(result.tables["by_group"].columns) == ["block_type", "n_considered", "n", "p10", "p25", "p50", "p75",
-                                                       "p90", "mean"]
+    assert list(result.tables["by_group"].columns) == ["block_type", "group_label", "n_considered", "n", "p10", "p25",
+                                                       "p50", "p75", "p90", "mean"]
     assert [row["block_type"] for row in result.tables["per_trial"].rows()] == ["A"] * 5 + ["B"] * 4
 
 
@@ -518,7 +519,8 @@ def test_the_distributions_widen_for_long_group_names():
         return _run(task, by=("block_type",)).figures[0].figure.get_figwidth()
 
     assert width("A") == 5.2
-    assert width("a rather long block type name, longer than most") > 6.5
+    # Wider for a long name, but no wider than a label can be (`LABEL_BUDGET`, XE-008).
+    assert 5.2 < width("a long block type name, longer than most") <= 4.0 + 0.06 * LABEL_BUDGET
 
 
 def test_more_groups_than_colors_differ_by_their_dashes():

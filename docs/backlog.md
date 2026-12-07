@@ -25,7 +25,6 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 ## Deferred defects
 
 - **XE-003** `declaration.check` does not refuse an expectation's `min_n` on a metric with no count; the run judges it `not_evaluable`, saying so, every session. — 2026-12-06, [the plan's Task 6](superpowers/plans/2026-12-06-wl-xeval.md#task-6-expectations-flags-and-the-animals-past) — waits on: nothing
-- **XE-008** A grouping by a structured task setting (the pop-out's `odd_color`, a Disc written as JSON) labels its groups with the whole JSON text, so a real session's figures and tables would carry long unreadable labels; the samples show it only with no data, where no label is drawn. — 2026-12-07, [the plan's Task 14](superpowers/plans/2026-12-06-wl-xeval.md#task-14-sample-report-trees-for-wlworks-and-the-build-closed) — waits on: nothing
 - **XE-006** A history's numbers rest on every earlier report, which the manifest's inputs do not list (a long history would outgrow its bound), so a history made stale by a re-run earlier report cannot be told from its inputs; wl.works' oldest-first re-run is the remedy. — 2026-12-06, [the plan's Task 12](superpowers/plans/2026-12-06-wl-xeval.md#task-12-block-history-and-wlxe-rerun) — waits on: nothing
 
 ## Debt

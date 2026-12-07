@@ -46,7 +46,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
-from wl_xeval.behavior_summary import fraction, group_label, in_trial_order, present_columns
+from wl_xeval.behavior_summary import fraction, group_labels, in_trial_order, part_labels, present_columns, value_text
 from wl_xeval.blocks import BlockResult, Figure, Metric, Skip
 from wl_xeval.outcome_grid import key_part, object_column, whole_numbers
 from wl_xeval.session import key_column
@@ -201,15 +201,17 @@ class ReactionTimes:
         }
 
         groups = per_trial.groups(kept)
+        labels = group_labels([key for key, _ in groups])
         # The keys are `per_trial`'s, already as written (whole numbers whole).
-        group_rows = [{**dict(zip(kept, key, strict=True)),
+        group_rows = [{**dict(zip(kept, key, strict=True)), "group_label": text,
                        "n_considered": len(rows), **_spread(np.asarray(rows["offline_rt_s"], dtype=float))}
-                      for key, rows in groups]
+                      for (key, rows), text in zip(groups, labels, strict=True)]
         by_group = Table({name: object_column([row[name] for row in group_rows]) if name in kept else
                           [row[name] for row in group_rows]
-                          for name in (*kept, "n_considered", "n", *(f"p{p}" for p in PERCENTILES), "mean")})
+                          for name in (*kept, "group_label", "n_considered", "n", *(f"p{p}" for p in PERCENTILES),
+                                       "mean")})
 
-        figures = (_distributions(groups, kept, settings.floor_s), _boxes(group_rows, kept),
+        figures = (_distributions(groups, labels, kept, settings.floor_s), _boxes(group_rows, kept),
                    _offline_vs_rig(per_trial, settings.disagree_s, compared))
         return BlockResult(metrics=metrics, tables={"per_trial": per_trial, "by_group": by_group},
                            figures=figures, notes=tuple(notes))
@@ -309,7 +311,8 @@ def _spread(rts: np.ndarray) -> dict[str, float | int | None]:
 def slope(trials: Table, rts: np.ndarray, by: str | None, where: Mapping[str, str],
           conditions: Mapping[str, Mapping[str, object]]) -> tuple[float | None, list[str]]:
     """The least-squares slope of the median reaction time over the numbers in key `by`, over
-    the trials whose keys in `where` read as given (`group_label`'s text); None, with a note,
+    the trials whose keys in `where` read as given: as the value's text (`value_text`) or as its
+    label among the column's values (`part_labels`, so `odd_color = "blue"` finds a blue Disc); None, with a note,
     where fewer than two levels hold a reaction time. Each key is a trial column or a task setting
     by its own name, as a `by` key is (`session.key_column`)."""
     if by is None:
@@ -322,7 +325,9 @@ def slope(trials: Table, rts: np.ndarray, by: str | None, where: Mapping[str, st
         columns[name] = found[1]
     mask = np.isfinite(rts)
     for name, wanted in where.items():
-        mask &= np.array([group_label((value,)) == wanted for value in columns[name]], dtype=bool)
+        mask &= np.array([wanted in (value_text(value), text)
+                          for value, text in zip(columns[name], part_labels(list(columns[name])), strict=True)],
+                         dtype=bool)
     levels: dict[float, list[float]] = {}
     for value, rt in zip(columns[by][mask], rts[mask], strict=True):
         value = plain(value)
@@ -342,24 +347,27 @@ def _by_title(kept: Sequence[str]) -> str:
     return f"by {names(kept)}" if kept else "all trials"
 
 
-def _distributions(groups: list[tuple[tuple, Table]], kept: tuple[str, ...], floor_s: float) -> Figure:
-    """One empirical cumulative distribution of the offline reaction times a group, and the floor."""
+def _distributions(groups: list[tuple[tuple, Table]], labels: Sequence[str], kept: tuple[str, ...],
+                   floor_s: float) -> Figure:
+    """One empirical cumulative distribution of the offline reaction times a group, named by its
+    label (`group_labels`), and the floor."""
     from wl_xeval.figures import HAIRLINE, SERIES_ON_PAPER, ecdf, new_figure, no_data
 
-    shown = [(key, np.asarray(rows["offline_rt_s"], dtype=float)) for key, rows in groups]
-    shown = [(key, rts[np.isfinite(rts)]) for key, rts in shown]
+    shown = [(text, np.asarray(rows["offline_rt_s"], dtype=float)) for text, (_, rows) in zip(labels, groups,
+                                                                                              strict=True)]
+    shown = [(text, rts[np.isfinite(rts)]) for text, rts in shown]
     entries = sum(1 for _, rts in shown if rts.size) + 1
-    longest = max((len(group_label(key)) for key, rts in shown if rts.size), default=0)
+    longest = max((len(text) for text, rts in shown if rts.size), default=0)
     # Wide enough for the legend beside the axes, at about 0.06 inches a 7 pt character.
     fig = new_figure(max(5.2, 4.0 + 0.06 * longest), max(2.6, 1.3 + 0.17 * entries))
     ax = fig.add_subplot()
     ax.set_title(f"Reaction times, {_by_title(kept)}")
     drawn = 0
-    for key, rts in shown:
+    for text, rts in shown:
         if not rts.size:
             continue
         colors = len(SERIES_ON_PAPER)
-        ecdf(ax, rts * _MS, color=SERIES_ON_PAPER[drawn % colors], label=f"{group_label(key)} (n = {rts.size})")
+        ecdf(ax, rts * _MS, color=SERIES_ON_PAPER[drawn % colors], label=f"{text} (n = {rts.size})")
         ax.lines[-1].set_linestyle(_DASHES[(drawn // colors) % len(_DASHES)])
         drawn += 1
     if not drawn:
@@ -386,7 +394,7 @@ def _boxes(group_rows: list[dict], kept: tuple[str, ...]) -> Figure:
 
     from wl_xeval.figures import NAVY, PAPER, new_figure, no_data
 
-    labels = [f"{group_label(tuple(row[name] for name in kept))} (n = {row['n']})" for row in group_rows]
+    labels = [f"{row['group_label']} (n = {row['n']})" for row in group_rows]
     # Wide enough for the labels beside the boxes and the two-line axis label under them, at about
     # 0.06 inches a 7 pt character; with no box drawn no label is shown, so none widens it.
     shown = labels if any(row["n"] for row in group_rows) else []

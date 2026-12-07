@@ -250,7 +250,7 @@ def test_rates_by_group_and_epoch():
     assert result.metrics["microsaccade_rate_hz"] == pytest.approx(2 / (4 * 0.4))
     assert result.metrics["n_epoch_trials"] == 4
     by_outcome = _run(_session(trials, truths), epochs=TWO, by=("outcome",))
-    assert by_outcome.tables["rates_by_group"].columns[:2] == ("outcome", "epoch")
+    assert by_outcome.tables["rates_by_group"].columns[:3] == ("outcome", "group_label", "epoch")
     whole = _run(_session(trials, truths), by=())
     assert [(row["epoch"], row["n_trials"]) for row in whole.tables["rates_by_group"].rows()] == [("after_go", 4)]
 

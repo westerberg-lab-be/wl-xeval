@@ -73,20 +73,26 @@ def test_each_cell_counts_each_outcome_and_its_percent_correct():
     result = _run(_popout())
     assert result.metrics == {"n_trials": 9, "n_cells": 6}
     assert result.tables["cells"].rows() == [
-        {"condition": "alone", "target_place": 0, "n": 3, "n_correct": 2, "n_wrong_target": 1, "n_correct_reject": 0,
+        {"condition": "alone", "target_place": 0, "group_label": "alone, 0",
+         "n": 3, "n_correct": 2, "n_wrong_target": 1, "n_correct_reject": 0,
          "n_no_fixation": 0, "n_abort": 0, "n_answered": 3, "percent_correct": pytest.approx(2 / 3)},
-        {"condition": "alone", "target_place": 2, "n": 1, "n_correct": 1, "n_wrong_target": 0, "n_correct_reject": 0,
+        {"condition": "alone", "target_place": 2, "group_label": "alone, 2",
+         "n": 1, "n_correct": 1, "n_wrong_target": 0, "n_correct_reject": 0,
          "n_no_fixation": 0, "n_abort": 0, "n_answered": 1, "percent_correct": 1.0},
-        {"condition": "alone", "target_place": None, "n": 1, "n_correct": 0, "n_wrong_target": 0,
+        {"condition": "alone", "target_place": None, "group_label": "alone, none",
+         "n": 1, "n_correct": 0, "n_wrong_target": 0,
          "n_correct_reject": 0, "n_no_fixation": 1, "n_abort": 0, "n_answered": 0, "percent_correct": None},
-        {"condition": "crowd", "target_place": 0, "n": 1, "n_correct": 1, "n_wrong_target": 0, "n_correct_reject": 0,
+        {"condition": "crowd", "target_place": 0, "group_label": "crowd, 0",
+         "n": 1, "n_correct": 1, "n_wrong_target": 0, "n_correct_reject": 0,
          "n_no_fixation": 0, "n_abort": 0, "n_answered": 1, "percent_correct": 1.0},
-        {"condition": "crowd", "target_place": 1, "n": 2, "n_correct": 0, "n_wrong_target": 0, "n_correct_reject": 0,
+        {"condition": "crowd", "target_place": 1, "group_label": "crowd, 1",
+         "n": 2, "n_correct": 0, "n_wrong_target": 0, "n_correct_reject": 0,
          "n_no_fixation": 0, "n_abort": 2, "n_answered": 2, "percent_correct": 0.0},
-        {"condition": "crowd", "target_place": None, "n": 1, "n_correct": 0, "n_wrong_target": 0,
+        {"condition": "crowd", "target_place": None, "group_label": "crowd, none",
+         "n": 1, "n_correct": 0, "n_wrong_target": 0,
          "n_correct_reject": 1, "n_no_fixation": 0, "n_abort": 0, "n_answered": 1, "percent_correct": 1.0}]
     assert list(result.tables["cells"].columns) == [
-        "condition", "target_place", "n", "n_correct", "n_wrong_target", "n_correct_reject", "n_no_fixation",
+        "condition", "target_place", "group_label", "n", "n_correct", "n_wrong_target", "n_correct_reject", "n_no_fixation",
         "n_abort", "n_answered", "percent_correct"]
 
 

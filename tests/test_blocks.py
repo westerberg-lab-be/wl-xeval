@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 
@@ -160,11 +161,14 @@ _BASE = {"reaction_times": {"go_code": sim.GO_CODE},
          "eye_dynamics": {"epochs": {"after_go": {"align_code": sim.GO_CODE, "start_s": 0.0, "stop_s": 0.5}}}}
 
 
-def _keyed_slice():
+def _keyed_slice(looks=None):
     """Six answered trials with a saccade each: `odd_color` varies, `ring` never does (it is the
-    conditions' alone), and `items` is a number that varies."""
+    conditions' alone), and `items` is a number that varies. `looks` gives each color's value
+    (each color's name where none does)."""
     colors, items = ("red", "green", "red", "green", "red", "green"), (4, 4, 8, 8, 12, 12)
-    trials = [SimTrial("correct", target_place=0, set_size=6, settings={"odd_color": color, "ring": 8, "items": n})
+    looks = looks or {}
+    trials = [SimTrial("correct", target_place=0, set_size=6,
+                       settings={"odd_color": looks.get(color, color), "ring": 8, "items": n})
               for color, n in zip(colors, items, strict=True)]
     truths = [sim.EyeTruth(k, 0.15 + 0.01 * k, (10.0, 0.0), (), 1.0) for k in range(1, 7)]
     view = sim.with_synthetic_eye(sim.synthetic_session(trials), truths)
@@ -175,13 +179,45 @@ def _grouping_blocks():
     return {name: block for name, block in blocks.BLOCKS.items() if "by" in block.Settings.model_fields}
 
 
-def _keyed_run(block, by):
+def _keyed_run(block, by, looks=None):
     settings = block.Settings(**{**_BASE.get(block.name, {}), "by": by})
-    return block().run(_keyed_slice(), settings, Past.empty())
+    return block().run(_keyed_slice(looks), settings, Past.empty())
 
 
 def _tables(result):
     return {name: table.rows() for name, table in result.tables.items()}
+
+
+def test_every_grouping_block_labels_a_structured_setting_briefly():
+    """XE-008: grouped by the pop-out's `odd_color`, a Disc each trial, every grouping block names
+    its groups "green" and "red" in its figures and in its tables' `group_label`, and keeps the
+    Disc's whole value in the key column; the slope's `where` finds a Disc by that label too."""
+    from matplotlib.text import Text
+
+    from wl_xeval.figures import polish_problems
+    from wl_xeval.reaction_times import ReactionTimes
+
+    def disc(color):
+        light = {"class": "ColorSetLight", "fields": {"color": color, "colorset": "isohue", "fraction": 1.0,
+                                                      "luminance": {"class": "P", "fields": {"name": "lum"}},
+                                                      "saturation": 1.0}}
+        return {"class": "Disc", "fields": {"color": light, "contrast": None, "size": 1.0}}
+
+    discs = {"red": disc("red"), "green": disc("green")}
+    for name, block in _grouping_blocks().items():
+        result = _keyed_run(block, ("odd_color",), discs)
+        keyed = [rows for rows in _tables(result).values() if rows and "group_label" in rows[0]]
+        assert keyed, name
+        for rows in keyed:
+            assert {row["group_label"] for row in rows} == {"red", "green"}, name
+            assert all(json.loads(row["setting_odd_color"]) == discs[row["group_label"]] for row in rows), name
+        shown = [text.get_text() for figure in result.figures for text in figure.figure.findobj(Text)]
+        assert not any("{" in text or "Disc" in text for text in shown), name
+        assert any(text.startswith(("Red", "red")) for text in shown), name
+        assert all(polish_problems(figure.figure) == [] for figure in result.figures), name
+    settings = ReactionTimes.Settings(go_code=sim.GO_CODE, slope_by="items", slope_where={"odd_color": "red"})
+    found = ReactionTimes().run(_keyed_slice(discs), settings, Past.empty())
+    assert found.metrics["slope_s_per_item"] == pytest.approx(0.005)
 
 
 def test_every_grouping_block_takes_a_setting_by_its_own_name():

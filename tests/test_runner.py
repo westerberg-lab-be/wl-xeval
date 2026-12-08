@@ -814,3 +814,20 @@ def test_a_side_and_a_live_report_are_never_merged(tmp_path):
     assert [(row.task, row.status) for row in _manifest(folder).tasks] == [
         ("sim_task", "analyzed"), ("other_task", "no_declaration")]
     assert _manifest(folder).side is True
+
+
+def test_this_runs_rows_carry_the_manifests_created_at_as_the_same_text(tmp_path):
+    """wl-xpreproc counts as its run's only the manifest rows whose `run_at` equals the manifest's
+    `created_at` (its f1f5a62, told to us 2026-12-08): both are stamped from one datetime and must
+    serialise to the same text, microseconds and offset included, while an older row keeps its own."""
+    view = _two_tasks()
+    declare(tmp_path / "xtasks", "sim_task", "test_summary")
+    declare(tmp_path / "xtasks", "other_task", "test_summary")
+    first = dt.datetime(2026, 12, 8, 9, 30, 1, 123456, tzinfo=dt.timezone(dt.timedelta(hours=1)))
+    folder = _run(view, tmp_path, task="other_task", now=first)
+    later = first + dt.timedelta(hours=1, microseconds=7)
+    _run(view, tmp_path, task="sim_task", now=later)
+    raw = json.loads((folder / "manifest.json").read_text())
+    ours = [row["task"] for row in raw["tasks"] if row["run_at"] == raw["created_at"]]
+    assert ours == ["sim_task"]
+    assert [row["run_at"] for row in raw["tasks"] if row["task"] == "other_task"] != [raw["created_at"]]

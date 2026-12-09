@@ -22,7 +22,7 @@ preprocessing or the record.
 
 ## P1. A published NWB reader
 
-**Status:** sent 2026-12-06
+**Status:** sent 2026-12-06; delivered 2026-12-09 on wl-xpreproc main f2cec1a (`wl_xpreproc/nwb/read.py`: `layout_of`, `read_identity`, `read_session`, `read_series`; layout 1 only; anything unstamped raises `ReadRefused`). Published as `nwb-reader`, with `nwb-session` provisional. Wiring it is XE-019.
 
 **What is asked.** A module that opens a canonical NWB file and returns plain data, for example
 `wl_preproc/nwb/read.py`. It should be importable without DataJoint, spikeinterface or numba, and published in
@@ -54,6 +54,8 @@ through wl-preproc's own database-free readers: `events.rigruns.read_rig_runs` (
 report built that way says its source is `"rig_record"`.
 
 ## P2. Test files
+
+**Status:** delivered 2026-12-09 on wl-xpreproc main (frozen in 4fd7715): `docs/fixtures/nwb/v1/<case>/` (one `.nwb`, `expected.json`, `inputs.json` each), published as `nwb-test-files` (stable). The grafted cases carry pupils but no gaze. Read them in XE-019.
 
 **Status:** sent 2026-12-06
 

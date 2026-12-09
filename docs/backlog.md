@@ -15,7 +15,7 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 
 **Finding one.** Grep the ID, a block, a repository (`wl-preproc`) or a file. The sections: brainstorms the PI asked to have later; features no plan covers yet; defects and review findings deliberately not fixed; debt; anything that needs the rig or other hardware; and asks of, or waits on, other repositories.
 
-**Next free ID: XE-019.**
+**Next free ID: XE-020.**
 
 ## Brainstorms queued for the PI
 
@@ -48,3 +48,4 @@ No ` — ` inside a field. Link a section, not a file, where one exists. `tests/
 - **XE-016** The stage bar cannot see a person's hold or decline, a run that does not go on from the last, a trial at a chosen target position or the "first answers" setting, each of which starts or narrows the rig's window (`staircase` docstring); have wl-xcon write what the trial line needs, or the bar's numbers, so `percent_correct_stage_bar` reads them. — 2026-12-07, [the plan's Task 9](superpowers/plans/2026-12-06-wl-xeval.md#task-9-block-staircase) — waits on: wl-xcon
 - **XE-017** Give `wlxe run` a public `--now` (`run()` already takes `now`), so wl-xpreproc can confirm a manifest is its own run's and not a manual `wlxe` on the same file; its daemon's host lock covers its own runs today. — 2026-12-08, [wl-xpreproc f1f5a62](https://github.com/westerberg-lab-be/wl-xpreproc/commit/f1f5a62), its suggestion, not an ask — waits on: nothing
 - **XE-018** When `open_nwb` calls wl-xpreproc's P1 reader, `wlxe run` (and `rerun`, per file) exits **5** on its `ReadRefused`, printing `wlxe run: the reader refused <file>: <the error's own message>` to stderr, and exit 3 is retired with `ReaderUnpublished`; update the docstring's exit codes and `tests/test_xpreproc_contract.py` together. Decided 2026-12-08 as an engineering default and told to wl-xpreproc, whose behaviour job records wlxe's message. — 2026-12-08, [wl-xpreproc's question, its feat/nwb-reader](https://github.com/westerberg-lab-be/wl-xpreproc/tree/feat/nwb-reader) — waits on: wl-xpreproc's P1
+- **XE-019** Wire `open_nwb` to wl-xpreproc's P1 reader (`wl_xpreproc/nwb/read.py`, main f2cec1a, arrived 2026-12-09) and read P2's frozen files (`docs/fixtures/nwb/v1/`, 4fd7715) in the contract tests with CI requiring them, retiring `ReaderUnpublished` and carrying XE-018's exit 5. — 2026-12-09, [wl-xpreproc docs/fixtures/nwb/README.md](https://github.com/westerberg-lab-be/wl-xpreproc/blob/main/docs/fixtures/nwb/README.md) — waits on: the PI's merge of build 1
